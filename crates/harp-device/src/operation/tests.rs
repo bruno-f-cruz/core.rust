@@ -93,7 +93,9 @@ fn heartbeat_write_and_second_boundary_produce_the_golden_event() {
     assert_eq!(len, output.len());
     assert_eq!(
         output,
-        [0x03, 0x0c, 0x12, 0xff, 0x12, 0x0e, 0, 0, 0, 0, 0, 0x03, 0, 0x43],
+        [
+            0x03, 0x0c, 0x12, 0xff, 0x12, 0x0e, 0, 0, 0, 0, 0, 0x03, 0, 0x43
+        ],
     );
 }
 
@@ -115,6 +117,8 @@ fn periodic_flags_select_the_event_independently_of_reply_mute() {
     assert_eq!(len, output.len());
     assert_eq!(
         output,
-        [3, 14, 8, 255, 20, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 36],
+        [
+            3, 14, 8, 255, 20, 255, 255, 255, 255, 0, 0, 255, 255, 255, 255, 36
+        ],
     );
 }
