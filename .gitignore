@@ -2,3 +2,4 @@
 /verification/target/
 /.worktrees/
 *.pdb
+/boards/*/target/
