@@ -53,8 +53,15 @@ mod app {
         )
     }
 
-    #[task(binds = UART1_IRQ, priority = 3, local = [clock])]
+    #[cfg(feature = "rp2040")]
+    #[task(binds = UART1_IRQ, priority = 4, local = [clock])]
     fn clock_interrupt(cx: clock_interrupt::Context) {
+        cx.local.clock.on_interrupt();
+    }
+
+    #[cfg(feature = "rp2350")]
+    #[task(binds = UART1_IRQ, priority = 16, local = [clock])]
+    fn clock_interrupt_pico2(cx: clock_interrupt_pico2::Context) {
         cx.local.clock.on_interrupt();
     }
 
