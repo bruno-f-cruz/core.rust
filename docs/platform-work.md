@@ -21,6 +21,15 @@ Implement one firmware runtime in harp-embassy. Host simulation calls the same s
 2. **RP2350 ARM.** Cross-build the same core and test device for the selected ARM target and board revision. Implement its transport, clock, interrupt and flash integration. Repeat the hardware measurements and full acceptance suite on that board. Record target-specific limits and check shared core assumptions.
 3. **ESP32-S3.** Cross-build for the selected esp-hal toolchain and board with Embassy, then implement transport, clock and critical-section providers. Exercise the shared core under the actual interrupt and task arrangement, including concurrent event capture and delayed transport. Measure memory, stack, latency and throughput with the deployed configuration. Do not infer its behavior from the RP boards.
 
+## RP scheduling qualification
+
+Begin on a single RP core. Capture UART synchronization, GPIO edges and ADC acquisition timestamps at the peripheral or interrupt. Schedule pulse transitions with timer alarms or PWM. Keep clock mutation and timestamp reads coherent across interrupts and preserve captured timestamps when USB stalls.
+
+- Record the effective NVIC priorities, including interrupts owned by peripheral drivers. Check the RP2040 source masks and RP2350 priority ceilings for every resource shared with timing work.
+- Bound interrupt handlers and interrupt-masked sections. Exercise a stalled USB host, simultaneous acquisition and clock sync, and a deliberately busy background task. Record maximum IRQ latency and masked time alongside pulse jitter, queue drops and timestamp error.
+- Check ordinary hardware timer rollover, Harp wire rollover, delayed sync and controller clock writes separately. Validate atomic snapshots and characterize time discontinuities as separate properties.
+- Compare schedulers with the same interrupt-driven acquisition workload, clock source, and transport load. Run Toolkit Verify for protocol behavior in addition to the timing measurements.
+
 ## Hardware handoffs and acceptance
 
 Request each board and its documented revision, flashing and debug access, transport connection, clock source, power and a controllable test fixture when its cross-build and host contract tests pass.

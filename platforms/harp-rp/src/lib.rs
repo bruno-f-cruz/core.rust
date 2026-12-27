@@ -4,19 +4,29 @@ use core::cell::RefCell;
 use cortex_m::peripheral::SCB;
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
+#[cfg(not(feature = "rtic"))]
 use embassy_rp::bind_interrupts;
+#[cfg(not(feature = "rtic"))]
 use embassy_rp::interrupt::{Interrupt, InterruptExt, Priority};
-use embassy_rp::peripherals::{PIN_5, UART1, USB};
+use embassy_rp::interrupt::typelevel::{Binding, USBCTRL_IRQ};
+#[cfg(not(feature = "rtic"))]
+use embassy_rp::peripherals::{PIN_5, UART1};
+use embassy_rp::peripherals::USB;
 use embassy_rp::usb::{Driver, InterruptHandler};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, ControlChanged, Receiver, Sender, State};
 use embassy_usb::driver::EndpointError;
-use harp_device::runtime::{Action, Application, Device, Events};
+use harp_device::runtime::{Action, Application, Device};
+#[cfg(not(feature = "rtic"))]
+use harp_device::runtime::Events;
 use harp_protocol::MAX_FRAME_LEN;
 
 mod sync;
+
+#[cfg(feature = "rtic")]
+pub use sync::Receiver as SyncReceiver;
 
 const PACKET_SIZE: usize = 64;
 
@@ -33,12 +43,14 @@ impl embassy_usb::Handler for ConfigurationHandler<'_> {
     }
 }
 
+#[cfg(not(feature = "rtic"))]
 bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => InterruptHandler<USB>;
 });
 
 /// Drive the clock receiver, USB transport and a periodic application callback.
 /// Keep the callback bounded. Its interval is a minimum wait between polls.
+#[cfg(not(feature = "rtic"))]
 pub async fn run_synced<A: Application>(
     usb: embassy_rp::Peri<'static, USB>,
     uart: embassy_rp::Peri<'static, UART1>,
@@ -60,9 +72,20 @@ pub async fn run_synced<A: Application>(
 
 /// Run the CDC link while the application services its hardware concurrently.
 /// No device borrow is held across USB I/O.
+#[cfg(not(feature = "rtic"))]
 pub async fn run<A: Application>(usb: embassy_rp::Peri<'static, USB>, device: &RefCell<Device<A>>) {
     Interrupt::USBCTRL_IRQ.set_priority(Priority::P1);
-    let driver = Driver::new(usb, Irqs);
+    run_usb(usb, Irqs, device).await;
+}
+
+/// Run the Harp CDC transport on the caller's executor and interrupt binding.
+/// The binding must forward USBCTRL_IRQ to the HAL's USB interrupt handler.
+pub async fn run_usb<A: Application>(
+    usb: embassy_rp::Peri<'static, USB>,
+    irq: impl Binding<USBCTRL_IRQ, InterruptHandler<USB>>,
+    device: &RefCell<Device<A>>,
+) {
+    let driver = Driver::new(usb, irq);
     // Development-only IDs from the Embassy USB serial example.
     let mut config = embassy_usb::Config::new(0xc0de, 0xcafe);
     config.product = Some(A::NAME);
@@ -106,7 +129,11 @@ async fn serve<'d, A: Application>(
             let read = receiver.read_packet(&mut discard);
             match select(deconfigured.wait(), select(ready, read)).await {
                 Either::Second(Either::First(())) => break,
-                Either::Second(Either::Second(Ok(_))) => continue,
+                Either::Second(Either::Second(Ok(_))) => {
+                    #[cfg(feature = "rtic")]
+                    embassy_futures::yield_now().await;
+                    continue;
+                }
                 _ => continue 'connections,
             }
         }
@@ -179,9 +206,13 @@ async fn serve_connection<'d, A: Application>(
                         break;
                     }
                     write_frame(sender, &output[..len]).await?;
+                    #[cfg(feature = "rtic")]
+                    embassy_futures::yield_now().await;
                 }
             }
         }
+        #[cfg(feature = "rtic")]
+        embassy_futures::yield_now().await;
     }
 }
 
