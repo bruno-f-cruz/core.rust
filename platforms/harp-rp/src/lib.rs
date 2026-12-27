@@ -5,15 +5,18 @@ use cortex_m::peripheral::SCB;
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
 use embassy_rp::bind_interrupts;
-use embassy_rp::peripherals::USB;
+use embassy_rp::interrupt::{Interrupt, InterruptExt, Priority};
+use embassy_rp::peripherals::{PIN_5, UART1, USB};
 use embassy_rp::usb::{Driver, InterruptHandler};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, ControlChanged, Receiver, Sender, State};
 use embassy_usb::driver::EndpointError;
-use harp_device::runtime::{Action, Application, Device};
+use harp_device::runtime::{Action, Application, Device, Events};
 use harp_protocol::MAX_FRAME_LEN;
+
+mod sync;
 
 const PACKET_SIZE: usize = 64;
 
@@ -34,9 +37,34 @@ bind_interrupts!(struct Irqs {
     USBCTRL_IRQ => InterruptHandler<USB>;
 });
 
+/// Drive the clock receiver, USB transport and a periodic application callback.
+/// Keep the callback bounded. Its interval is a minimum wait between polls.
+pub async fn run_synced<A: Application>(
+    usb: embassy_rp::Peri<'static, USB>,
+    uart: embassy_rp::Peri<'static, UART1>,
+    rx: embassy_rp::Peri<'static, PIN_5>,
+    interval_us: u64,
+    mut service: impl FnMut(&mut A, &mut Events<'_, A::Message>),
+) {
+    let device = RefCell::new(Device::<A>::new(now_us()));
+    let hardware = async {
+        loop {
+            device.borrow_mut().service(now_us(), &mut service);
+            Timer::after_micros(interval_us).await;
+        }
+    };
+    embassy_futures::join::join3(
+        sync::run(&device, uart, rx),
+        hardware,
+        run(usb, &device),
+    )
+    .await;
+}
+
 /// Run the CDC link while the application services its hardware concurrently.
 /// No device borrow is held across USB I/O.
 pub async fn run<A: Application>(usb: embassy_rp::Peri<'static, USB>, device: &RefCell<Device<A>>) {
+    Interrupt::USBCTRL_IRQ.set_priority(Priority::P1);
     let driver = Driver::new(usb, Irqs);
     // Development-only IDs from the Embassy USB serial example.
     let mut config = embassy_usb::Config::new(0xc0de, 0xcafe);
@@ -116,7 +144,7 @@ async fn serve_connection<'d, A: Application>(
         }
         // Limit each batch so continuous events cannot starve commands.
         for _ in 0..8 {
-            let len = copy_frame(device.borrow_mut().next_event(), &mut output);
+            let len = copy_frame(device.borrow_mut().next_event(now_us()), &mut output);
             if len == 0 {
                 break;
             }

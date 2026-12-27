@@ -7,23 +7,13 @@ publish = false
 [workspace]
 resolver = "3"
 
-[features]
-default = ["rp2040"]
-rp2040 = ["embassy-rp/rp2040"]
-rp2350 = ["embassy-rp/rp235xa"]
-
 [dependencies]
-harp-device = { path = "../../crates/harp-device" }
-harp-protocol = { path = "../../crates/harp-protocol" }
-cortex-m = "0.7.7"
+harp-rp = { path = "../../platforms/harp-rp" }
+harp-fixture = { path = "../../crates/harp-fixture" }
 cortex-m-rt = "0.7.5"
 embassy-executor = { version = "=0.9.1", features = ["arch-cortex-m", "executor-thread"] }
-embassy-futures = "=0.1.2"
-embassy-rp = { version = "=0.9.0", features = ["critical-section-impl", "time-driver"] }
-embassy-sync = "=0.8.0"
+embassy-rp = "=0.9.0"
 embassy-time = "=0.5.1"
-embassy-usb = { version = "=0.6.0", default-features = false }
-harp-fixture = { path = "../../crates/harp-fixture" }
 panic-halt = "1.0.0"
 
 [profile.release]

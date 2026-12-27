@@ -21,6 +21,8 @@ static SCRATCH: Handlers<State<Scratch>, u16> = Handlers::new(
 );
 
 impl Application for Scratch {
+    type Message = core::convert::Infallible;
+
     const NAME: &'static str = "Harp Pico";
     const IDENTITY: Identity = Identity::new(
         0,
