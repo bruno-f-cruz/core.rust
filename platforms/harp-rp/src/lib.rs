@@ -3,10 +3,10 @@
 use cortex_m::peripheral::SCB;
 use harp_device::runtime::{Action, Application, Device};
 
-#[cfg(feature = "rp2040")]
-pub use rp2040_hal as hal;
 #[cfg(feature = "rp2350")]
 pub use rp235x_hal as hal;
+#[cfg(feature = "rp2040")]
+pub use rp2040_hal as hal;
 
 mod sync;
 mod usb;
@@ -15,6 +15,29 @@ pub use hal::usb::UsbBus;
 pub use sync::{Receiver as SyncReceiver, now_us};
 pub use usb::UsbTransport;
 pub use usb_device::bus::UsbBusAllocator;
+
+/// Initialize the HAL startup state before taking locks or using peripherals.
+///
+/// # Safety
+///
+/// Call exactly once after reset on core 0, before starting core 1,
+/// enabling interrupts, or using atomics backed by hardware spinlocks.
+pub unsafe fn init_runtime() {
+    // SAFETY: The caller establishes exclusive startup ownership.
+    unsafe { hal::sio::spinlock_reset() };
+    #[cfg(feature = "rp2350")]
+    {
+        // Match the RP235x HAL entry setup for its GPIO and double coprocessors.
+        let cpacr = 0xe000_ed88 as *mut u32;
+        // SAFETY: This is the core-local CPACR in privileged startup code.
+        unsafe {
+            let enabled = cpacr.read_volatile() | (0b11 << 8) | 0b11;
+            cpacr.write_volatile(enabled);
+        }
+        cortex_m::asm::dsb();
+        cortex_m::asm::isb();
+    }
+}
 
 /// Access a device briefly, for example through an RTIC resource lock.
 pub trait DeviceAccess<A: Application> {
