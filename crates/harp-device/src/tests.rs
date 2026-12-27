@@ -356,7 +356,12 @@ fn reset_is_deferred_until_the_caller_handles_the_reply() {
     let dispatcher = Dispatcher::new(&registers).unwrap();
     let mut state = settings::Settings::fixed([0; 25], 0);
     let mut output = [0; MAX_FRAME_LEN];
-    let write = request(MessageKind::Write, 11, PayloadType::U8, &[settings::RST_DEF]);
+    let write = request(
+        MessageKind::Write,
+        11,
+        PayloadType::U8,
+        &[settings::RST_DEF],
+    );
     let bytes = reply(
         dispatcher
             .dispatch(write, &mut state, || PROCESSING_TIME, false, &mut output)
