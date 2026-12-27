@@ -13,7 +13,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, ControlChanged, Receiver, Sender, State};
 use embassy_usb::driver::EndpointError;
-use harp_embassy::{Action, Device};
+use harp_fixture::{Action, Device};
 use panic_halt as _;
 
 const PACKET_SIZE: usize = 64;
