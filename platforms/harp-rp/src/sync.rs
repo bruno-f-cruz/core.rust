@@ -3,7 +3,6 @@
 use core::cell::RefCell;
 
 use embassy_rp::Peri;
-use embassy_rp::Peri;
 #[cfg(not(feature = "rtic"))]
 use embassy_rp::bind_interrupts;
 #[cfg(not(feature = "rtic"))]
