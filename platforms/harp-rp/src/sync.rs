@@ -123,13 +123,13 @@ impl Drop for Receiver {
 
 /// Establish a single ordering point between the IRQ and the counter read.
 /// Clock arithmetic and application code run after interrupts are restored.
-pub(crate) fn snapshot<A: Application>(device: &RefCell<Device<A>>) -> u64 {
+pub(crate) fn snapshot<A: Application>(device: &mut Device<A>) -> u64 {
     let (now, capture) = CAPTURE.lock(|pending| {
         let now = Instant::now().as_micros();
         (now, pending.borrow_mut().take())
     });
     if let Some((received_us, seconds)) = capture {
-        device.borrow_mut().synchronize(received_us, seconds);
+        device.synchronize(received_us, seconds);
     }
     now
 }

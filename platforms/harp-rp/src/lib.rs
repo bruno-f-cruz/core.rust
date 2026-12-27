@@ -63,8 +63,10 @@ pub async fn run_synced<A: Application>(
     let _receiver = sync::Receiver::new(uart, rx);
     let hardware = async {
         loop {
-            let now = sync::snapshot(&device);
-            device.borrow_mut().service(now, &mut service);
+            let mut device = device.borrow_mut();
+            let now = sync::snapshot(&mut device);
+            device.service(now, &mut service);
+            drop(device);
             Timer::after_micros(interval_us).await;
         }
     };
@@ -79,8 +81,32 @@ pub async fn run<A: Application>(usb: embassy_rp::Peri<'static, USB>, device: &R
     run_usb(Driver::new(usb, Irqs), device).await;
 }
 
+/// Access a device briefly between transport awaits.
+pub trait DeviceAccess<A: Application> {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R;
+}
+
+impl<A: Application> DeviceAccess<A> for &RefCell<Device<A>> {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R {
+        f(&mut self.borrow_mut())
+    }
+}
+
+/// Apply the latest pending Harp clock capture before reading the counter.
+pub fn synchronize_now<A: Application>(device: &mut Device<A>) -> u64 {
+    sync::snapshot(device)
+}
+
 /// Run the Harp CDC transport with a USB driver initialized by the caller.
 pub async fn run_usb<A: Application>(driver: Driver<'static, USB>, device: &RefCell<Device<A>>) {
+    run_usb_with(driver, device).await;
+}
+
+/// Run the CDC link with short exclusive access to a scheduler-owned device.
+pub async fn run_usb_with<A: Application>(
+    driver: Driver<'static, USB>,
+    mut device: impl DeviceAccess<A>,
+) {
     // Development-only IDs from the Embassy USB serial example.
     let mut config = embassy_usb::Config::new(0xc0de, 0xcafe);
     config.product = Some(A::NAME);
@@ -103,13 +129,13 @@ pub async fn run_usb<A: Application>(driver: Driver<'static, USB>, device: &RefC
     builder.handler(&mut configuration_handler);
     let mut usb = builder.build();
 
-    join(usb.run(), serve(cdc, &deconfigured, device)).await;
+    join(usb.run(), serve(cdc, &deconfigured, &mut device)).await;
 }
 
 async fn serve<'d, A: Application>(
     cdc: CdcAcmClass<'d, UsbDriver<'d>>,
     deconfigured: &Deconfigured,
-    device: &RefCell<Device<A>>,
+    device: &mut impl DeviceAccess<A>,
 ) {
     let (mut sender, mut receiver, control) = cdc.split_with_control();
 
@@ -139,8 +165,10 @@ async fn serve<'d, A: Application>(
             serve_connection(device, &mut sender, &mut receiver),
         )
         .await;
-        let now = sync::snapshot(device);
-        device.borrow_mut().disconnect_at(now);
+        device.with(|device| {
+            let now = sync::snapshot(device);
+            device.disconnect_at(now);
+        });
     }
 }
 
@@ -151,21 +179,23 @@ async fn wait_for_dtr(control: &ControlChanged<'_>, asserted: bool) {
 }
 
 async fn serve_connection<'d, A: Application>(
-    device: &RefCell<Device<A>>,
+    device: &mut impl DeviceAccess<A>,
     sender: &mut Sender<'d, UsbDriver<'d>>,
     receiver: &mut Receiver<'d, UsbDriver<'d>>,
 ) -> Result<(), EndpointError> {
     let mut input = [0; PACKET_SIZE];
     let mut output = [0; MAX_FRAME_LEN];
     loop {
-        let now = sync::snapshot(device);
-        let len = copy_frame(device.borrow_mut().periodic(now), &mut output);
+        let len = device.with(|device| {
+            let now = sync::snapshot(device);
+            copy_frame(device.periodic(now), &mut output)
+        });
         if len > 0 {
             write_frame(sender, &output[..len]).await?;
         }
         // Limit each batch so continuous events cannot starve commands.
         for _ in 0..8 {
-            let len = copy_frame(device.borrow_mut().next_event(now_us()), &mut output);
+            let len = device.with(|device| copy_frame(device.next_event(now_us()), &mut output));
             if len == 0 {
                 break;
             }
@@ -178,13 +208,15 @@ async fn serve_connection<'d, A: Application>(
         };
 
         for &byte in &input[..read?] {
-            let now = sync::snapshot(device);
-            let len = copy_frame(device.borrow_mut().receive(byte, now), &mut output);
+            let len = device.with(|device| {
+                let now = sync::snapshot(device);
+                copy_frame(device.receive(byte, now), &mut output)
+            });
             let replied = len > 0;
             if replied {
                 write_frame(sender, &output[..len]).await?;
             }
-            let action = device.borrow_mut().take_action();
+            let action = device.with(Device::take_action);
             if let Some(action) = action {
                 if replied {
                     // The single-buffered IN endpoint accepts this ZLP only
@@ -195,8 +227,10 @@ async fn serve_connection<'d, A: Application>(
             }
             if replied {
                 loop {
-                    let now = sync::snapshot(device);
-                    let len = copy_frame(device.borrow_mut().next_dump(now), &mut output);
+                    let len = device.with(|device| {
+                        let now = sync::snapshot(device);
+                        copy_frame(device.next_dump(now), &mut output)
+                    });
                     if len == 0 {
                         break;
                     }
