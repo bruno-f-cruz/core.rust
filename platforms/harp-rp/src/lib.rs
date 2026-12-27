@@ -1,6 +1,5 @@
 #![no_std]
 
-use cortex_m::peripheral::SCB;
 use harp_device::runtime::{Action, Application, Device};
 
 #[cfg(feature = "rp2350")]
@@ -58,7 +57,7 @@ pub fn synchronize_now<A: Application>(device: &mut Device<A>) -> u64 {
 /// Execute a reset action returned by the transport.
 pub fn reset(action: Action) -> ! {
     match action {
-        Action::Reboot => SCB::sys_reset(),
+        Action::Reboot => hal::reset(),
         #[cfg(feature = "rp2040")]
         Action::Bootloader => hal::rom_data::reset_to_usb_boot(0, 0),
         #[cfg(feature = "rp2350")]
