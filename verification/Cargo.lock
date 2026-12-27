@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "harp-device"
+version = "0.1.0"
+dependencies = [
+ "harp-protocol",
+]
+
+[[package]]
 name = "harp-protocol"
 version = "0.1.0"
 
@@ -10,5 +17,6 @@ version = "0.1.0"
 name = "harp-protocol-verification"
 version = "0.1.0"
 dependencies = [
+ "harp-device",
  "harp-protocol",
 ]
