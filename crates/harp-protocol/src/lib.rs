@@ -210,7 +210,10 @@ impl Frame<'_> {
         let output = output
             .get_mut(..len)
             .ok_or(Error::OutputTooShort { needed: len })?;
-        let type_byte = self.payload.element_type.map_or(0, |element_type| element_type as u8);
+        let type_byte = self
+            .payload
+            .element_type
+            .map_or(0, |element_type| element_type as u8);
         let timestamp_flag = self.timestamp.map_or(0, |_| TIMESTAMP_FLAG);
         output[..HEADER_LEN].copy_from_slice(&[
             self.message_type.to_byte(),
@@ -244,9 +247,7 @@ pub fn decode_prefix(input: &[u8]) -> Result<(Frame<'_>, usize), Error> {
     if len < MIN_FRAME_LEN {
         return Err(Error::InvalidLength(length));
     }
-    let frame = input
-        .get(..len)
-        .ok_or(Error::Incomplete { needed: len })?;
+    let frame = input.get(..len).ok_or(Error::Incomplete { needed: len })?;
     let actual = frame[len - 1];
     let expected = checksum(&frame[..len - 1]);
     if actual != expected {
