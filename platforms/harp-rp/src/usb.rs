@@ -66,6 +66,11 @@ impl<'a> UsbTransport<'a> {
         let _ = self.usb.poll(&mut [&mut self.cdc]);
         let state = self.usb.state();
         if state == UsbDeviceState::Suspend {
+            // With VBUS forced, cable loss can look like suspend. Clear the
+            // Harp session so an externally powered device returns to Standby.
+            if self.connected {
+                self.disconnect(device);
+            }
             return None;
         }
         if state != UsbDeviceState::Configured || !self.cdc.dtr() {
