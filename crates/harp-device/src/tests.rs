@@ -322,3 +322,54 @@ fn maximum_timestamped_reply_fits_exactly() {
     let (frame, _) = decode_prefix(bytes).unwrap();
     assert_eq!(frame.payload.as_bytes(), &input);
 }
+
+#[test]
+fn rejected_write_returns_empty_typed_error_once() {
+    let handlers = Handlers::new(
+        None,
+        Some(|state: &mut State, _: u16| {
+            state.writes += 1;
+            Applied::error()
+        }),
+    );
+    let registers = [Register::new(32, &handlers)];
+    let dispatcher = Dispatcher::new(&registers).unwrap();
+    let mut state = State::default();
+    let mut output = [0; MAX_FRAME_LEN];
+    let write = request(MessageKind::Write, 32, PayloadType::U16, &[1, 0]);
+    let bytes = reply(
+        dispatcher
+            .dispatch(write, &mut state, || PROCESSING_TIME, false, &mut output)
+            .unwrap(),
+    );
+    let (frame, _) = decode_prefix(bytes).unwrap();
+    assert!(frame.message_type.error);
+    assert_eq!(frame.timestamp, Some(PROCESSING_TIME));
+    assert_eq!(frame.payload.element_type(), Some(PayloadType::U16));
+    assert!(frame.payload.is_empty());
+    assert_eq!(state.writes, 1);
+}
+
+#[test]
+fn reset_is_deferred_until_the_caller_handles_the_reply() {
+    let registers = settings::registers();
+    let dispatcher = Dispatcher::new(&registers).unwrap();
+    let mut state = settings::Settings::fixed([0; 25], 0);
+    let mut output = [0; MAX_FRAME_LEN];
+    let write = request(
+        MessageKind::Write,
+        11,
+        PayloadType::U8,
+        &[settings::RST_DEF],
+    );
+    let bytes = reply(
+        dispatcher
+            .dispatch(write, &mut state, || PROCESSING_TIME, false, &mut output)
+            .unwrap(),
+    );
+    let (frame, _) = decode_prefix(bytes).unwrap();
+    assert!(!frame.message_type.error);
+    assert_eq!(frame.payload.as_bytes(), &[settings::RST_DEF]);
+    assert_eq!(state.take_action(), Some(settings::Action::Reboot));
+    assert_eq!(state.take_action(), None);
+}
