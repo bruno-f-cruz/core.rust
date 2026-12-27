@@ -27,7 +27,10 @@ mod proofs {
                     Value::U32(_) | Value::S32(_) | Value::F32(_) => 4,
                     Value::U64(_) | Value::S64(_) => 8,
                 };
-                assert_eq!(Some(width), frame.payload.element_type().map(|ty| ty.width()));
+                assert_eq!(
+                    Some(width),
+                    frame.payload.element_type().map(|ty| ty.width())
+                );
                 count += 1;
             }
             let width = frame.payload.element_type().map_or(1, |ty| ty.width());
