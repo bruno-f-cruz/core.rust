@@ -88,13 +88,15 @@ pub const REGISTER_COUNT: usize = 3;
 /// bits or neither preserves the lock state.
 pub const fn registers<'a, D: HasClock>() -> [Register<'a, D>; REGISTER_COUNT] {
     [
-        Register::new(8, const {
-            &Handlers::new(Some(read_seconds::<D>), Some(write_seconds::<D>))
-        }),
+        Register::new(
+            8,
+            const { &Handlers::new(Some(read_seconds::<D>), Some(write_seconds::<D>)) },
+        ),
         Register::new(9, const { &Handlers::new(Some(read_ticks::<D>), None) }),
-        Register::new(14, const {
-            &Handlers::new(Some(read_config::<D>), Some(write_config::<D>))
-        }),
+        Register::new(
+            14,
+            const { &Handlers::new(Some(read_config::<D>), Some(write_config::<D>)) },
+        ),
     ]
 }
 

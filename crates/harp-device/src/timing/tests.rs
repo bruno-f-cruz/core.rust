@@ -89,10 +89,7 @@ fn timestamp_reads_and_seconds_write_capture_the_applied_value() {
     assert!(!write.message_type.error);
     assert_eq!(write.payload.as_bytes(), &value);
     assert_eq!(write.timestamp, Some(at(42, 0)));
-    assert_eq!(
-        device.clock.capture(device.counter_us + 32),
-        at(42, 1)
-    );
+    assert_eq!(device.clock.capture(device.counter_us + 32), at(42, 1));
 }
 
 #[test]
@@ -129,10 +126,7 @@ fn clock_configuration_controls_seconds_writes_without_routing() {
     assert!(!write.message_type.error);
     assert_eq!(write.payload.as_bytes(), &1u32.to_le_bytes());
     assert_eq!(write.timestamp, Some(timestamp));
-    assert_eq!(
-        device.clock.capture(device.counter_us + 32),
-        at(1, 2)
-    );
+    assert_eq!(device.clock.capture(device.counter_us + 32), at(1, 2));
 
     let write = reply(&mut device, 14, PayloadType::U8, &[CLK_UNLOCK], &mut output);
     assert_eq!(write.payload.as_bytes(), &[CLK_UNLOCK]);
