@@ -55,6 +55,12 @@ def main():
     bridge = host = None
     fd = None
     with tempfile.TemporaryDirectory(prefix="harp-pty-") as temp:
+        modem = Path(temp) / "pty-modem.so"
+        subprocess.run(
+            ["cc", "-shared", "-fPIC", "-Wall", "-Werror", "-o", str(modem),
+             str(ROOT / "scripts/pty-modem.c")],
+            check=True,
+        )
         device = Path(temp) / "device"
         client = Path(temp) / "client"
         try:
@@ -94,7 +100,12 @@ def main():
                 ]
                 with (OUTPUT / "host-verify.log").open("w") as log:
                     try:
-                        result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=300)
+                        # Only the test controller needs emulated DTR/RTS.
+                        env = dict(os.environ, LD_PRELOAD=str(modem), HARP_VERIFY_PTY=str(client))
+                        result = subprocess.run(
+                            command, cwd=ROOT, env=env, stdout=log,
+                            stderr=subprocess.STDOUT, timeout=300,
+                        )
                     except subprocess.TimeoutExpired as exc:
                         raise RuntimeError("Toolkit Verify timed out; see host-verify.log") from exc
                 (OUTPUT / "host-verify-exit-code.txt").write_text(f"{result.returncode}\n")
@@ -119,6 +130,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"verification failed: {error}", file=sys.stderr)
         sys.exit(1)

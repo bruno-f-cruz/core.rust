@@ -10,7 +10,7 @@ Toolkit 305c345 references protocol 11b584b in ProtocolReference.cs. The candida
 
 ## Host simulator
 
-Use Linux or run everything inside one WSL distribution. Install stable Rust, the .NET 8 SDK, Python 3.10+ and `socat`. From the repository root run
+Use Linux or run everything inside one WSL distribution. Install stable Rust, the .NET 8 SDK, Python 3.10+, a C compiler (`cc`) and `socat`. From the repository root run
 
 ```sh
 dotnet tool restore
@@ -19,6 +19,8 @@ python3 scripts/verify-host.py
 ```
 
 The script creates two temporary serial endpoints, starts the Rust host, checks identity and a scratch register round trip, restores the scratch value, and runs the pinned Verify prerelease suite. It stops both processes on exit. Inspect `host.html`, `host-verify.log`, `host-verify-exit-code.txt` and `host.log` under `target/verify/`. CI publishes these as `toolkit-verify-host`. A successful job means the smoke test passed and Verify produced a report. Review failures and skips separately.
+
+Linux PTYs lack modem-control signals. Toolkit opens the port with DTR enabled, so the script compiles a small Linux test adapter and sets `LD_PRELOAD` for the Verify process tree only. The adapter models modem bits only on the temporary controller PTY when Linux returns `ENOTTY`. It does not change serial bytes or install a system driver. Never use this adapter for physical testing.
 
 The host shares the Pico registers and uses monotonic elapsed time. Reset recreates device state. A bootloader command exits after acknowledgement. A virtual serial link does not model USB disconnects, hardware timing, external synchronization or boot ROM behavior. Restart the process between independent runs.
 
