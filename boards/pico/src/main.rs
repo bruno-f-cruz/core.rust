@@ -6,11 +6,10 @@ use panic_halt as _;
 #[rtic::app(device = embassy_rp::pac, peripherals = false, dispatchers = [SWI_IRQ_0])]
 mod app {
     use core::cell::RefCell;
-    use embassy_rp::Peri;
     use embassy_rp::interrupt::typelevel::{Binding, Handler, USBCTRL_IRQ};
     use embassy_rp::pac::{Interrupt, NVIC_PRIO_BITS};
     use embassy_rp::peripherals::USB;
-    use embassy_rp::usb::InterruptHandler;
+    use embassy_rp::usb::{Driver, InterruptHandler};
     use embassy_time::Instant;
     use harp_fixture::Device;
     use harp_rp::SyncReceiver;
@@ -24,13 +23,14 @@ mod app {
 
     #[local]
     struct Local {
-        usb: Option<Peri<'static, USB>>,
+        usb: Option<Driver<'static, USB>>,
         clock: SyncReceiver,
     }
 
     #[init]
     fn init(mut cx: init::Context) -> (Shared, Local) {
         let p = embassy_rp::init(Default::default());
+        let usb = Driver::new(p.USB, UsbIrq);
         let clock = SyncReceiver::new(p.UART1, p.PIN_5);
 
         // The HAL timer wakes the USB worker on its receive timeout.
@@ -47,7 +47,7 @@ mod app {
         (
             Shared {},
             Local {
-                usb: Some(p.USB),
+                usb: Some(usb),
                 clock,
             },
         )
@@ -68,6 +68,6 @@ mod app {
     async fn usb_worker(cx: usb_worker::Context) {
         let usb = cx.local.usb.take().unwrap();
         let device = RefCell::new(Device::new(Instant::now().as_micros()));
-        harp_rp::run_usb(usb, UsbIrq, &device).await;
+        harp_rp::run_usb(usb, &device).await;
     }
 }

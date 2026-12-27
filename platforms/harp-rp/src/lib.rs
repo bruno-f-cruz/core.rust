@@ -8,19 +8,20 @@ use embassy_futures::select::{Either, select};
 use embassy_rp::bind_interrupts;
 #[cfg(not(feature = "rtic"))]
 use embassy_rp::interrupt::{Interrupt, InterruptExt, Priority};
-use embassy_rp::interrupt::typelevel::{Binding, USBCTRL_IRQ};
+use embassy_rp::peripherals::USB;
 #[cfg(not(feature = "rtic"))]
 use embassy_rp::peripherals::{PIN_5, UART1};
-use embassy_rp::peripherals::USB;
-use embassy_rp::usb::{Driver, InterruptHandler};
+use embassy_rp::usb::Driver;
+#[cfg(not(feature = "rtic"))]
+use embassy_rp::usb::InterruptHandler;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use embassy_usb::class::cdc_acm::{CdcAcmClass, ControlChanged, Receiver, Sender, State};
 use embassy_usb::driver::EndpointError;
-use harp_device::runtime::{Action, Application, Device};
 #[cfg(not(feature = "rtic"))]
 use harp_device::runtime::Events;
+use harp_device::runtime::{Action, Application, Device};
 use harp_protocol::MAX_FRAME_LEN;
 
 mod sync;
@@ -75,17 +76,11 @@ pub async fn run_synced<A: Application>(
 #[cfg(not(feature = "rtic"))]
 pub async fn run<A: Application>(usb: embassy_rp::Peri<'static, USB>, device: &RefCell<Device<A>>) {
     Interrupt::USBCTRL_IRQ.set_priority(Priority::P1);
-    run_usb(usb, Irqs, device).await;
+    run_usb(Driver::new(usb, Irqs), device).await;
 }
 
-/// Run the Harp CDC transport on the caller's executor and interrupt binding.
-/// The binding must forward USBCTRL_IRQ to the HAL's USB interrupt handler.
-pub async fn run_usb<A: Application>(
-    usb: embassy_rp::Peri<'static, USB>,
-    irq: impl Binding<USBCTRL_IRQ, InterruptHandler<USB>>,
-    device: &RefCell<Device<A>>,
-) {
-    let driver = Driver::new(usb, irq);
+/// Run the Harp CDC transport with a USB driver initialized by the caller.
+pub async fn run_usb<A: Application>(driver: Driver<'static, USB>, device: &RefCell<Device<A>>) {
     // Development-only IDs from the Embassy USB serial example.
     let mut config = embassy_usb::Config::new(0xc0de, 0xcafe);
     config.product = Some(A::NAME);
