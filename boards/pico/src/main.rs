@@ -32,6 +32,10 @@ mod app {
         let p = embassy_rp::init(Default::default());
         let usb = Driver::new(p.USB, UsbIrq);
         let clock = SyncReceiver::new(p.UART1, p.PIN_5);
+        // This fixture has no DMA transfers or GPIO interrupt sources.
+        // Embassy enables these lines at init using its own priority encoding.
+        embassy_rp::interrupt::InterruptExt::disable(Interrupt::DMA_IRQ_0);
+        embassy_rp::interrupt::InterruptExt::disable(Interrupt::IO_IRQ_BANK0);
 
         // The HAL timer wakes the USB worker on its receive timeout.
         // Run at the same logical priority as USBCTRL_IRQ.
@@ -53,15 +57,8 @@ mod app {
         )
     }
 
-    #[cfg(feature = "rp2040")]
-    #[task(binds = UART1_IRQ, priority = 4, local = [clock])]
+    #[task(binds = UART1_IRQ, priority = 3, local = [clock])]
     fn clock_interrupt(cx: clock_interrupt::Context) {
-        cx.local.clock.on_interrupt();
-    }
-
-    #[cfg(feature = "rp2350")]
-    #[task(binds = UART1_IRQ, priority = 16, local = [clock])]
-    fn clock_interrupt_pico2(cx: clock_interrupt_pico2::Context) {
         cx.local.clock.on_interrupt();
     }
 
