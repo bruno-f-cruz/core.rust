@@ -24,6 +24,8 @@ Use a virtual Cargo workspace, edition 2024, resolver 3, stable Rust, a committe
 | crates/harp-protocol | Pure no_std wire format, checked lengths, explicit endian conversion, borrowed frames, typed errors and timestamp representation. No I/O, allocation, unsafe or native-layout casts. |
 | crates/harp-device | Synchronous no_std dispatch, common registers, device hooks, clock state and event policy. Depends on harp-protocol. Keep transport, clock and storage interfaces small. |
 | tests/fixtures | Independent raw frames and expected state. Consume via crate integration tests since a virtual root does not run its own tests. |
+| crates/harp-fixture | Synchronous verification device shared by Pico firmware and the host simulator. |
+| tools/harp-host | Desktop serial adapter for the verification device. |
 | crates/harp-embassy | Standard no_std firmware integration. Drive harp-device with asynchronous I/O, bounded channels and timers. Keep board startup and HALs outside this crate. |
 | boards/ and crates/harp-rp | Board binaries and shared support as needed. Keep linker flags, HALs and executors local. Use Embassy with embassy-rp on Pico and esp-hal on ESP32-S3. Keep host builds independent of cross toolchains. |
 | verification/ | Host fuzzing and Kani harnesses with bounds, assumptions and commands. Keep separate from production builds. |

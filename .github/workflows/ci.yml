@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
-      - run: cargo +stable check --locked -p harp-protocol -p harp-device -p harp-embassy --no-default-features --target ${{ matrix.target }}
+      - run: cargo +stable check --locked -p harp-protocol -p harp-device -p harp-fixture --no-default-features --target ${{ matrix.target }}
 
   pico:
     runs-on: ubuntu-latest
