@@ -34,23 +34,41 @@ pub trait Storage {
     type Error;
     fn load(&mut self) -> Result<Option<Snapshot>, Self::Error>;
     fn save(&mut self, snapshot: Snapshot) -> Result<(), Self::Error>;
+    /// Commit core metadata while preserving previously stored application values.
+    fn save_core(&mut self, snapshot: Snapshot) -> Result<(), Self::Error>;
     fn erase(&mut self) -> Result<(), Self::Error>;
-    fn available(&self) -> bool { true }
+    fn available(&self) -> bool {
+        true
+    }
 }
 
 /// Fixed-value fallback for devices without non-volatile storage.
 pub struct NoStorage;
 impl Storage for NoStorage {
     type Error = ();
-    fn load(&mut self) -> Result<Option<Snapshot>, ()> { Ok(None) }
-    fn save(&mut self, _: Snapshot) -> Result<(), ()> { Err(()) }
-    fn erase(&mut self) -> Result<(), ()> { Ok(()) }
-    fn available(&self) -> bool { false }
+    fn load(&mut self) -> Result<Option<Snapshot>, ()> {
+        Ok(None)
+    }
+    fn save_core(&mut self, _: Snapshot) -> Result<(), ()> {
+        Err(())
+    }
+    fn save(&mut self, _: Snapshot) -> Result<(), ()> {
+        Err(())
+    }
+    fn erase(&mut self) -> Result<(), ()> {
+        Ok(())
+    }
+    fn available(&self) -> bool {
+        false
+    }
 }
 
 /// Action to perform only after the reply has been transmitted (or muted).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action { Reboot, FirmwareUpdate }
+pub enum Action {
+    Reboot,
+    FirmwareUpdate,
+}
 
 pub struct Settings<S: Storage = NoStorage> {
     storage: S,
@@ -66,71 +84,113 @@ impl Settings<NoStorage> {
     /// Fixed device name and serial, with no writable persistent storage.
     pub const fn fixed(name: [u8; NAME_LENGTH], serial: u16) -> Self {
         let defaults = Snapshot { name, serial };
-        Self { storage: NoStorage, defaults, current: defaults, boot: BOOT_DEF,
-            serial_unlocked: false, serial_writable: false, action: None }
+        Self {
+            storage: NoStorage,
+            defaults,
+            current: defaults,
+            boot: BOOT_DEF,
+            serial_unlocked: false,
+            serial_writable: false,
+            action: None,
+        }
     }
 }
 
 impl<S: Storage> Settings<S> {
     /// Load the committed boot snapshot. The storage implementation also restores
     /// application registers during `load`. Errors are returned to the caller.
-    pub fn load(mut storage: S, defaults: Snapshot, serial_writable: bool) -> Result<Self, S::Error> {
+    pub fn load(
+        mut storage: S,
+        defaults: Snapshot,
+        serial_writable: bool,
+    ) -> Result<Self, S::Error> {
         let loaded = storage.load()?;
-        Ok(Self { storage, defaults, current: loaded.unwrap_or(defaults),
+        Ok(Self {
+            storage,
+            defaults,
+            current: loaded.unwrap_or(defaults),
             boot: if loaded.is_some() { BOOT_EE } else { BOOT_DEF },
-            serial_unlocked: false, serial_writable, action: None })
+            serial_unlocked: false,
+            serial_writable,
+            action: None,
+        })
     }
 
-    pub fn take_action(&mut self) -> Option<Action> { self.action.take() }
-    pub fn snapshot(&self) -> Snapshot { self.current }
-    pub fn storage(&self) -> &S { &self.storage }
-    pub fn storage_mut(&mut self) -> &mut S { &mut self.storage }
+    pub fn take_action(&mut self) -> Option<Action> {
+        self.action.take()
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        self.current
+    }
+    pub fn storage(&self) -> &S {
+        &self.storage
+    }
+    pub fn storage_mut(&mut self) -> &mut S {
+        &mut self.storage
+    }
 
     fn reset(&mut self, value: u8) -> Applied<u8> {
-        if value & (BOOT_DEF | BOOT_EE) != 0 ||
-            (!self.storage.available() && value & (RST_EE | SAVE) != 0) {
+        if value & (BOOT_DEF | BOOT_EE) != 0
+            || (!self.storage.available() && value & (RST_EE | SAVE) != 0)
+        {
             return Applied::error();
         }
         // Reject ambiguous combinations rather than partially applying commands.
         let commands = value & (RST_DEF | RST_EE | SAVE | NAME_TO_DEFAULT | UPDATE_FIRMWARE);
-        if commands.count_ones() > 1 { return Applied::error(); }
+        if commands.count_ones() > 1 {
+            return Applied::error();
+        }
         let result = match commands {
             RST_DEF => self.storage.erase(),
             SAVE => self.storage.save(self.current),
             NAME_TO_DEFAULT if self.storage.available() => {
                 let mut next = self.current;
                 next.name = self.defaults.name;
-                self.storage.save(next)
+                self.storage.save_core(next)
             }
             _ => Ok(()),
         };
-        if result.is_err() { return Applied::error(); }
+        if result.is_err() {
+            return Applied::error();
+        }
         if commands != 0 {
-            self.action = Some(if commands == UPDATE_FIRMWARE { Action::FirmwareUpdate } else { Action::Reboot });
+            self.action = Some(if commands == UPDATE_FIRMWARE {
+                Action::FirmwareUpdate
+            } else {
+                Action::Reboot
+            });
         }
         value.into()
     }
 
     fn write_name(&mut self, name: [u8; NAME_LENGTH]) -> Applied<[u8; NAME_LENGTH]> {
-        if !self.storage.available() { return self.defaults.name.into(); }
+        if !self.storage.available() {
+            return self.defaults.name.into();
+        }
         let mut next = self.current;
         next.name = name;
-        if self.storage.save(next).is_err() { return Applied::error(); }
+        if self.storage.save_core(next).is_err() {
+            return Applied::error();
+        }
         self.current = next;
         self.action = Some(Action::Reboot);
         name.into()
     }
 
     fn write_serial(&mut self, serial: u16) -> Applied<u16> {
-        if !self.serial_writable || !self.storage.available() { return self.current.serial.into(); }
+        if !self.serial_writable || !self.storage.available() {
+            return self.current.serial.into();
+        }
         if !self.serial_unlocked {
             self.serial_unlocked = serial == u16::MAX;
-            return serial.into();
+            return self.current.serial.into();
         }
         self.serial_unlocked = false;
         let mut next = self.current;
         next.serial = serial;
-        if self.storage.save(next).is_err() { return Applied::error(); }
+        if self.storage.save_core(next).is_err() {
+            return Applied::error();
+        }
         self.current = next;
         self.action = Some(Action::Reboot);
         serial.into()
@@ -143,14 +203,40 @@ pub trait HasSettings {
 }
 impl<S: Storage> HasSettings for Settings<S> {
     type Storage = S;
-    fn settings(&mut self) -> &mut Self { self }
+    fn settings(&mut self) -> &mut Self {
+        self
+    }
 }
 
 pub const fn registers<'a, D: HasSettings>() -> [Register<'a, D>; REGISTER_COUNT] {
     [
-        Register::new(11, const { &Handlers::new(Some(|d: &mut D| d.settings().boot.into()), Some(|d: &mut D, v| d.settings().reset(v))) }),
-        Register::new(12, const { &Handlers::new(Some(|d: &mut D| d.settings().current.name.into()), Some(|d: &mut D, v| d.settings().write_name(v))) }),
-        Register::new(13, const { &Handlers::new(Some(|d: &mut D| d.settings().current.serial.into()), Some(|d: &mut D, v| d.settings().write_serial(v))) }),
+        Register::new(
+            11,
+            const {
+                &Handlers::new(
+                    Some(|d: &mut D| d.settings().boot.into()),
+                    Some(|d: &mut D, v| d.settings().reset(v)),
+                )
+            },
+        ),
+        Register::new(
+            12,
+            const {
+                &Handlers::new(
+                    Some(|d: &mut D| d.settings().current.name.into()),
+                    Some(|d: &mut D, v| d.settings().write_name(v)),
+                )
+            },
+        ),
+        Register::new(
+            13,
+            const {
+                &Handlers::new(
+                    Some(|d: &mut D| d.settings().current.serial.into()),
+                    Some(|d: &mut D, v| d.settings().write_serial(v)),
+                )
+            },
+        ),
     ]
 }
 
@@ -159,31 +245,58 @@ mod tests {
     use super::*;
 
     #[derive(Default)]
-    struct FakeStorage { committed: Option<Snapshot>, interrupt: bool }
+    struct FakeStorage {
+        committed: Option<Snapshot>,
+        interrupt: bool,
+        application: u8,
+        saved: u8,
+    }
     impl Storage for FakeStorage {
         type Error = ();
-        fn load(&mut self) -> Result<Option<Snapshot>, ()> { Ok(self.committed) }
+        fn load(&mut self) -> Result<Option<Snapshot>, ()> {
+            Ok(self.committed)
+        }
         fn save(&mut self, value: Snapshot) -> Result<(), ()> {
+            self.save_core(value)?;
+            self.saved = self.application;
+            Ok(())
+        }
+        fn save_core(&mut self, value: Snapshot) -> Result<(), ()> {
             // Model an interruption after staging, before the atomic commit.
             let staged = value;
-            if self.interrupt { return Err(()); }
+            if self.interrupt {
+                return Err(());
+            }
             self.committed = Some(staged);
             Ok(())
         }
         fn erase(&mut self) -> Result<(), ()> {
-            if self.interrupt { return Err(()); }
+            if self.interrupt {
+                return Err(());
+            }
             self.committed = None;
             Ok(())
         }
     }
-    fn defaults() -> Snapshot { Snapshot { name: [0; NAME_LENGTH], serial: 7 } }
+    fn defaults() -> Snapshot {
+        Snapshot {
+            name: [0; NAME_LENGTH],
+            serial: 7,
+        }
+    }
 
     #[test]
     fn fixed_values_and_deferred_actions() {
         let mut state = Settings::fixed([1; NAME_LENGTH], 42);
         state.write_name([2; NAME_LENGTH]);
         state.write_serial(99);
-        assert_eq!(state.snapshot(), Snapshot { name: [1; NAME_LENGTH], serial: 42 });
+        assert_eq!(
+            state.snapshot(),
+            Snapshot {
+                name: [1; NAME_LENGTH],
+                serial: 42
+            }
+        );
         state.reset(SAVE);
         assert_eq!(state.take_action(), None);
         state.reset(UPDATE_FIRMWARE);
@@ -195,8 +308,15 @@ mod tests {
 
     #[test]
     fn interruption_preserves_committed_values_and_does_not_reboot() {
-        let previous = Snapshot { name: [3; NAME_LENGTH], serial: 9 };
-        let store = FakeStorage { committed: Some(previous), interrupt: true };
+        let previous = Snapshot {
+            name: [3; NAME_LENGTH],
+            serial: 9,
+        };
+        let store = FakeStorage {
+            committed: Some(previous),
+            interrupt: true,
+            ..FakeStorage::default()
+        };
         let mut state = Settings::load(store, defaults(), true).unwrap();
         assert_eq!(state.boot, BOOT_EE);
         state.write_name([4; NAME_LENGTH]);
@@ -211,7 +331,11 @@ mod tests {
     #[test]
     fn writes_commit_and_serial_requires_unlock() {
         let mut state = Settings::load(FakeStorage::default(), defaults(), true).unwrap();
-        state.write_serial(123);
+        state.storage_mut().application = 5;
+        state.reset(SAVE);
+        assert_eq!(state.take_action(), Some(Action::Reboot));
+        state.storage_mut().application = 6;
+        assert_eq!(state.write_serial(123).value, Some(7));
         assert_eq!(state.snapshot().serial, 7);
         state.write_serial(u16::MAX);
         assert_eq!(state.take_action(), None);
@@ -223,6 +347,7 @@ mod tests {
         assert_eq!(rebooted.take_action(), Some(Action::Reboot));
         rebooted.reset(NAME_TO_DEFAULT);
         let rebooted = Settings::load(rebooted.storage, defaults(), true).unwrap();
+        assert_eq!(rebooted.storage().saved, 5);
         assert_eq!(rebooted.snapshot().name, defaults().name);
         assert_eq!(rebooted.snapshot().serial, 123);
     }
