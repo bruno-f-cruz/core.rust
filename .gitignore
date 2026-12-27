@@ -3,3 +3,4 @@
 /.worktrees/
 *.pdb
 /boards/*/target/
+/tools/harp-host/target/

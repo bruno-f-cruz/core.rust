@@ -1,0 +1,14 @@
+[package]
+name = "harp-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+harp-fixture = { path = "../../crates/harp-fixture" }
+serialport = { version = "=4.8.1", default-features = false }
