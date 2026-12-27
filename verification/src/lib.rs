@@ -75,16 +75,22 @@ mod proofs {
 
 #[cfg(kani)]
 mod dispatch_proof {
-    use harp_device::{Applied, Dispatcher, Handlers, Register};
-    use harp_protocol::{Frame, MessageKind, MessageType, Payload, PayloadType, Timestamp};
+    use harp_device::{Applied, Dispatcher, Handlers, Register, Response};
+    use harp_protocol::{Error, Frame, MessageKind, MessageType, Payload, PayloadType, Timestamp};
 
     struct State {
         value: u8,
-        calls: u8,
+        reads: u8,
+        writes: u8,
+    }
+
+    fn read(state: &mut State) -> Applied<u8> {
+        state.reads += 1;
+        state.value.into()
     }
 
     fn write(state: &mut State, value: u8) -> Applied<u8> {
-        state.calls += 1;
+        state.writes += 1;
         state.value = value;
         value.into()
     }
@@ -97,7 +103,9 @@ mod dispatch_proof {
     #[kani::proof]
     #[kani::unwind(18)]
     fn dispatch_rejects_invalid_requests_and_invokes_once() {
-        let handlers = Handlers::new(None, Some(write));
+        let readable: bool = kani::any();
+        let writable: bool = kani::any();
+        let handlers = Handlers::new(readable.then_some(read), writable.then_some(write));
         let registers = [Register::new(42, &handlers)];
         let dispatcher = Dispatcher::new(&registers).unwrap();
         let address: u8 = kani::any();
@@ -129,27 +137,36 @@ mod dispatch_proof {
         let mut output = [0xa5; 13];
         let mut state = State {
             value: kani::any(),
-            calls: 0,
+            reads: 0,
+            writes: 0,
         };
         let initial = state.value;
-        let accepted = port == 255
-            && !error
-            && kind == MessageKind::Write
-            && address == 42
-            && typed
-            && payload_len == 1;
-        let executes = accepted && (muted || capacity >= 13);
-        let result = dispatcher.dispatch(
-            request,
-            &mut state,
-            || NOW,
-            muted,
-            &mut output[..capacity],
-        );
-        assert_eq!(state.calls, u8::from(executes));
-        assert_eq!(state.value, if executes { data[0] } else { initial });
-        if result.is_err() {
-            assert_eq!(output, [0xa5; 13]);
+        let ignored = port != 255 || error || kind == MessageKind::Event;
+        let valid = !ignored && address == 42 && typed;
+        let reads = valid && kind == MessageKind::Read && readable && payload_len == 0;
+        let writes = valid && kind == MessageKind::Write && writable && payload_len == 1;
+        let needed = if reads || writes { 13 } else { 12 };
+        let ready = muted || capacity >= needed;
+        let result =
+            dispatcher.dispatch(request, &mut state, || NOW, muted, &mut output[..capacity]);
+        assert_eq!(state.reads, u8::from(reads && ready));
+        assert_eq!(state.writes, u8::from(writes && ready));
+        let expected = if writes && ready { data[0] } else { initial };
+        assert_eq!(state.value, expected);
+        if ignored {
+            assert_eq!(result, Ok(Response::Ignored));
+        } else if muted {
+            assert_eq!(result, Ok(Response::Muted));
+        } else if !ready {
+            assert_eq!(result, Err(Error::OutputTooShort { needed }));
+        } else {
+            let Ok(Response::Reply(bytes)) = result else {
+                panic!("missing reply");
+            };
+            assert_eq!(bytes.len(), needed);
+            assert_eq!(bytes[0] & 8 != 0, !(reads || writes));
+            return;
         }
+        assert_eq!(output, [0xa5; 13]);
     }
 }
