@@ -123,8 +123,23 @@ jobs:
       - run: cargo +stable clippy --locked --lib --tests -- -D warnings
       - run: cargo +stable build --locked --release --target thumbv6m-none-eabi
       - run: cargo +stable build --locked --release --target thumbv8m.main-none-eabihf --no-default-features --features rp2350
+      - name: Package and inspect both boot images
+        run: |
+          curl -fsSL --retry 3 https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.3.1-0/picotool-2.3.1-x86_64-lin.tar.gz -o picotool.tgz
+          echo "878a1a1e7d8336b8be60300c7218f366d9790c0d3a211b181d6d172e80b1248e  picotool.tgz" | sha256sum -c
+          mkdir converter images
+          tar xzf picotool.tgz -C converter
+          tool=$(find converter -type f -name picotool -print -quit)
+          cp target/thumbv6m-none-eabi/release/hobgoblin images/hobgoblin-pico.elf
+          cp target/thumbv8m.main-none-eabihf/release/hobgoblin images/hobgoblin-pico2.elf
+          readelf -SW images/hobgoblin-pico.elf | grep -E '[.]boot2 +PROGBITS +10000000'
+          readelf -SW images/hobgoblin-pico2.elf | grep -E '[.]start_block +PROGBITS +10000'
+          "$tool" uf2 convert images/hobgoblin-pico.elf images/hobgoblin-pico.uf2 --family rp2040
+          "$tool" uf2 convert images/hobgoblin-pico2.elf images/hobgoblin-pico2.uf2 --family rp2350-arm-s
+          cd images
+          sha256sum *.uf2 | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: hobgoblin-firmware
-          path: device.hobgoblin/firmware/rust/target/thumb*/release/hobgoblin
+          path: device.hobgoblin/firmware/rust/images/
           if-no-files-found: error
