@@ -16,6 +16,10 @@ After I, spend at most one engineering day connecting the Rust simulator to Veri
 
 Start with a dedicated Pico RP2040 and a USB data cable. The first run needs no reference clock, custom hardware or generated device interface. Use a minimal USB CDC firmware with the common register set, an in-memory application register and periodic heartbeat. Keep external outputs disconnected. Record the build commit, image digest, board model, USB identity and recovery method. Confirm that the selected board can be overwritten. Flash its matching UF2 through BOOTSEL, then identify the newly enumerated serial port. A library cross-check alone does not produce a flashable image.
 
+The fixture uses an unallocated WhoAmI of zero. Toolkit's `R_WHO_AM_I.CheckWhoAmI` expects a value between 1 and 9998. Record any resulting failure alongside the address 15 mismatch. Keep the identity unallocated until one is assigned.
+
+Use a host that asserts DTR. Test closing the port during a dump and reopening it after a delay. Repeat with a rapid reopen and check for stale replies and writes. The firmware discards partial frames and drains OUT packets while it observes DTR low. A brief DTR transition may go unobserved and an IN packet already queued in hardware may survive a serial close. Power cycle before the qualification run.
+
 From the repository root, restore the pinned local tool and confirm version 0.6.2. Substitute the confirmed port for COM3. Run the last command only on the isolated test board. Verify writes device state.
 
 ```powershell

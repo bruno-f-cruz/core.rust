@@ -68,13 +68,21 @@ async fn serve<'d>(cdc: CdcAcmClass<'d, UsbDriver<'d>>, deconfigured: &Deconfigu
     let (mut sender, mut receiver, control) = cdc.split_with_control();
     let mut device = Device::new(now_us());
 
-    loop {
-        wait_for_dtr(&control, true).await;
+    'connections: loop {
         receiver.wait_connection().await;
-        if !control.dtr() {
-            continue;
-        }
         deconfigured.reset();
+        // A serial close does not reset the USB endpoints. Drain queued OUT
+        // packets while DTR is low so they cannot become new commands.
+        let mut discard = [0; PACKET_SIZE];
+        while !control.dtr() {
+            let ready = wait_for_dtr(&control, true);
+            let read = receiver.read_packet(&mut discard);
+            match select(deconfigured.wait(), select(ready, read)).await {
+                Either::Second(Either::First(())) => break,
+                Either::Second(Either::Second(Ok(_))) => continue,
+                _ => continue 'connections,
+            }
+        }
         // The HAL may keep waiting after endpoint disable. Monitor USB state
         // even during backpressure. Packet I/O commits in its final poll.
         let _ = select(

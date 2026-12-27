@@ -57,8 +57,19 @@ static SCRATCH: Handlers<State, u16> = Handlers::new(
 );
 
 static REGISTERS: [Register<'static, State>; 18] = {
-    let [id, hw_major, hw_minor, assembly, proto_major, proto_minor, fw_major, fw_minor, uid, tag, version] =
-        identity::registers();
+    let [
+        id,
+        hw_major,
+        hw_minor,
+        assembly,
+        proto_major,
+        proto_minor,
+        fw_major,
+        fw_minor,
+        uid,
+        tag,
+        version,
+    ] = identity::registers();
     let [seconds, ticks, config] = timing::registers();
     let [reset, name, serial] = settings::registers();
     [
