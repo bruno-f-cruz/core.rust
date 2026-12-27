@@ -10,5 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "harp-embassy"
+version = "0.1.0"
+dependencies = [
+ "harp-device",
+ "harp-protocol",
+]
+
+[[package]]
 name = "harp-protocol"
 version = "0.1.0"
