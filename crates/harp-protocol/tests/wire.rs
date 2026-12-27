@@ -26,7 +26,13 @@ fn wire_examples_have_the_expected_meaning() {
         ("active_reply", Write, 10, Some(U8), Some((14, 1))),
         ("heartbeat", Event, 18, Some(U16), Some((14, 0))),
         ("forbidden_read_typed", Read, 42, Some(U8), Some((14, 1))),
-        ("forbidden_read_timestamp_only", Read, 42, None, Some((14, 1))),
+        (
+            "forbidden_read_timestamp_only",
+            Read,
+            42,
+            None,
+            Some((14, 1)),
+        ),
         ("signed_array", Event, 44, Some(S16), Some((10872, 23156))),
         ("max_u8", Event, 32, Some(U8), None),
     ];
