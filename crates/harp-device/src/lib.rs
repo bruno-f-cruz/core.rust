@@ -52,10 +52,12 @@ pub use value::RegisterValue;
 
 pub mod clock;
 pub mod events;
+pub mod messages;
 pub mod operation;
 pub mod runtime;
 pub mod session;
 pub mod settings;
+pub mod sync;
 pub mod timing;
 
 const REPLY_HEADER_AND_CHECKSUM: usize = MIN_FRAME_LEN + 6;

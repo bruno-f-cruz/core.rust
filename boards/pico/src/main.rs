@@ -11,5 +11,5 @@ use panic_halt as _;
 async fn main(_spawner: Spawner) {
     let peripherals = embassy_rp::init(Default::default());
     let device = RefCell::new(Device::new(Instant::now().as_micros()));
-    harp_pico::run(peripherals.USB, &device).await;
+    harp_rp::run(peripherals.USB, &device).await;
 }

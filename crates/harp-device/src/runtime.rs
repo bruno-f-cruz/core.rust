@@ -2,31 +2,95 @@
 //! Finish each reply and drain dumps before sending application events.
 
 use crate::identity::{HasIdentity, Identity};
+use crate::messages::{Messages, SendError};
 use crate::session::Session;
 use crate::settings::{self, HasSettings, NoStorage, Settings};
 use crate::timing::{ClockRegisters, HasClock};
 use crate::{Register, Response};
-use harp_protocol::{MAX_FRAME_LEN, MIN_FRAME_LEN, decode_prefix};
+use harp_protocol::{Error, MAX_FRAME_LEN, MIN_FRAME_LEN, Timestamp, decode_prefix};
+
+/// Encoding is normally supplied by a generated register binding.
+pub trait Message {
+    fn encode(self, timestamp: Timestamp, output: &mut [u8]) -> Result<usize, Error>;
+}
+
+impl Message for core::convert::Infallible {
+    fn encode(self, _: Timestamp, _: &mut [u8]) -> Result<usize, Error> {
+        match self {}
+    }
+}
+
+/// A timestamped producer scoped to one acquisition. Scheduling delays delivery
+/// without changing the acquisition timestamp. Deadlines use monotonic time.
+pub struct Events<'a, M, const N: usize = 64> {
+    messages: &'a mut Messages<M, N>,
+    timestamp: Timestamp,
+    now_us: u64,
+    delay_us: u64,
+}
+
+impl<M, const N: usize> Events<'_, M, N> {
+    pub fn now_us(&self) -> u64 {
+        self.now_us
+    }
+
+    pub fn timestamp(&self) -> Timestamp {
+        self.timestamp
+    }
+
+    /// Use a timestamp captured earlier, e.g. by a peripheral.
+    pub fn at(&mut self, timestamp: Timestamp) -> Events<'_, M, N> {
+        Events {
+            messages: self.messages,
+            timestamp,
+            now_us: self.now_us,
+            delay_us: self.delay_us,
+        }
+    }
+
+    /// Request transmission no earlier than this offset from the current poll.
+    pub fn after(&mut self, delay_us: u64) -> Events<'_, M, N> {
+        let mut scheduled = self.at(self.timestamp);
+        scheduled.delay_us = delay_us;
+        scheduled
+    }
+
+    pub fn send(&mut self, message: M) -> Result<(), SendError> {
+        if self.delay_us == 0 {
+            self.messages.send(message, self.timestamp)
+        } else {
+            self.messages
+                .schedule(message, self.timestamp, self.now_us, self.delay_us)
+        }
+    }
+
+    pub fn retain(&mut self, keep: impl FnMut(&M) -> bool) {
+        self.messages.retain(keep);
+    }
+}
+
 
 /// Device-specific state and callbacks, with no transport dependencies.
 pub trait Application: Default + Sized + 'static {
+    type Message: Message;
+
     /// A device name of at most 25 bytes.
     const NAME: &'static str;
     const IDENTITY: Identity;
     const REGISTERS: &'static [Register<'static, State<Self>>];
 
-    /// Drop pending events on Standby. Disconnect also calls this with false.
+    /// The core clears messages on Standby and disconnect before this callback.
     fn mode_changed(&mut self, _active: bool, _now: u64) {}
 
-    /// Encode one pending event and return its length.
-    fn next_event(&mut self, _output: &mut [u8]) -> Option<usize> {
-        None
+    /// Suppress events superseded by a later command.
+    fn is_current(&self, _message: &Self::Message) -> bool {
+        true
     }
 }
 
 pub struct State<A> {
-    pub clock: ClockRegisters,
-    pub counter: u64,
+    clock: ClockRegisters,
+    counter: u64,
     settings: Settings,
     pub app: A,
 }
@@ -105,7 +169,8 @@ pub enum Action {
     Bootloader,
 }
 
-pub struct Device<A: Application> {
+pub struct Device<A: Application, const N: usize = 64> {
+    messages: Messages<A::Message, N>,
     state: State<A>,
     session: Session<'static, State<A>>,
     input: [u8; MAX_FRAME_LEN],
@@ -116,11 +181,12 @@ pub struct Device<A: Application> {
     output: [u8; MAX_FRAME_LEN],
 }
 
-impl<A: Application> Device<A> {
+impl<A: Application, const N: usize> Device<A, N> {
     pub fn new(now_us: u64) -> Self {
         let mut name = [0; settings::NAME_LENGTH];
         name[..A::NAME.len()].copy_from_slice(A::NAME.as_bytes());
         Self {
+            messages: Messages::new(),
             state: State {
                 clock: ClockRegisters::new(now_us),
                 counter: now_us,
@@ -154,17 +220,43 @@ impl<A: Application> Device<A> {
             .is_some_and(|last| now_us.wrapping_sub(last) < 2_000_000)
     }
 
-    /// Service GPIO and sample inputs independently of serial backpressure.
-    pub fn state(&mut self) -> &mut State<A> {
-        &mut self.state
+    pub fn app(&self) -> &A {
+        &self.state.app
     }
 
-    pub fn next_event(&mut self) -> Option<&[u8]> {
-        if !self.session.operation().allows_events() {
-            return None;
+    /// Capture once under the same exclusive borrow used for synchronization.
+    pub fn capture(&self, now_us: u64) -> Timestamp {
+        self.state.clock.capture(now_us)
+    }
+
+    pub fn service<R>(
+        &mut self,
+        now_us: u64,
+        run: impl FnOnce(&mut A, &mut Events<'_, A::Message, N>) -> R,
+    ) -> R {
+        let timestamp = self.capture(now_us);
+        let mut events = Events {
+            messages: &mut self.messages,
+            timestamp,
+            now_us,
+            delay_us: 0,
+        };
+        run(&mut self.state.app, &mut events)
+    }
+
+    pub fn dropped_events(&self) -> u32 {
+        self.messages.dropped()
+    }
+
+    /// The transport owns the returned frame until delivery or disconnect.
+    pub fn next_event(&mut self, now_us: u64) -> Option<&[u8]> {
+        while let Some((message, timestamp)) = self.messages.pop_due(now_us) {
+            if self.state.app.is_current(&message) {
+                let len = message.encode(timestamp, &mut self.output).ok()?;
+                return self.output.get(..len);
+            }
         }
-        let len = self.state.app.next_event(&mut self.output)?;
-        self.output.get(..len)
+        None
     }
 
     /// Discard incomplete frames after 100 ms of silence on the serial link.
@@ -204,6 +296,7 @@ impl<A: Application> Device<A> {
             self.last_second = updated.seconds;
         }
         if active != self.session.operation().allows_events() {
+            self.messages.set_active(!active);
             self.state.app.mode_changed(!active, now_us);
         }
         match result.response {
@@ -248,6 +341,7 @@ impl<A: Application> Device<A> {
         self.used = 0;
         let _ = self.session.disconnect();
         self.state.settings.take_action();
+        self.messages.set_active(false);
         self.state.app.mode_changed(false, now_us);
     }
 

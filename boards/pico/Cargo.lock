@@ -643,23 +643,32 @@ dependencies = [
 name = "harp-pico"
 version = "0.1.0"
 dependencies = [
- "cortex-m",
  "cortex-m-rt",
  "embassy-executor",
- "embassy-futures",
  "embassy-rp",
- "embassy-sync 0.8.0",
  "embassy-time",
- "embassy-usb",
- "harp-device",
  "harp-fixture",
- "harp-protocol",
+ "harp-rp",
  "panic-halt",
 ]
 
 [[package]]
 name = "harp-protocol"
 version = "0.1.0"
+
+[[package]]
+name = "harp-rp"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "embassy-futures",
+ "embassy-rp",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embassy-usb",
+ "harp-device",
+ "harp-protocol",
+]
 
 [[package]]
 name = "hash32"
