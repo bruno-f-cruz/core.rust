@@ -114,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: bruno-f-cruz/device.hobgoblin
-          ref: c563845b8e1b4f055384ef8bb11c0dc12691d785
+          ref: 1379ff0db400991581caf06e1770bb21435cf768
           path: device.hobgoblin
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target thumbv6m-none-eabi,thumbv8m.main-none-eabihf
