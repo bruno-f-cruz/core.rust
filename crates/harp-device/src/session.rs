@@ -180,7 +180,7 @@ impl<'a, D> Session<'a, D> {
             request.payload.element_type(),
             request.payload.as_bytes(),
         ) {
-            (CONTROL_ADDRESS, MessageKind::Read, Some(PayloadType::U8), []) => {
+            (CONTROL_ADDRESS, MessageKind::Read, Some(PayloadType::U8), [] | [0]) => {
                 value[0] = operation.read();
                 &value[..1]
             }
@@ -193,7 +193,7 @@ impl<'a, D> Session<'a, D> {
                     &[]
                 }
             }
-            (HEARTBEAT_ADDRESS, MessageKind::Read, Some(PayloadType::U16), []) => {
+            (HEARTBEAT_ADDRESS, MessageKind::Read, Some(PayloadType::U16), [] | [0, 0]) => {
                 value = operation.heartbeat(synchronized).to_le_bytes();
                 &value[..]
             }

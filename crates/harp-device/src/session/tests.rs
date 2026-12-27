@@ -249,7 +249,7 @@ fn heartbeat_errors_filters_and_disconnect_preserve_session_contract() {
             PayloadType::U8,
             &[0, 1],
         ),
-        request(MessageKind::Read, CONTROL_ADDRESS, PayloadType::U8, &[0]),
+        request(MessageKind::Read, CONTROL_ADDRESS, PayloadType::U8, &[1]),
         request(
             MessageKind::Write,
             HEARTBEAT_ADDRESS,
