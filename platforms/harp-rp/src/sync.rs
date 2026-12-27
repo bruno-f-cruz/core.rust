@@ -6,9 +6,9 @@ use embassy_rp::Peri;
 #[cfg(not(feature = "rtic"))]
 use embassy_rp::bind_interrupts;
 #[cfg(not(feature = "rtic"))]
-use embassy_rp::interrupt::typelevel::{Handler, UART1_IRQ};
-#[cfg(not(feature = "rtic"))]
 use embassy_rp::interrupt::Priority;
+#[cfg(not(feature = "rtic"))]
+use embassy_rp::interrupt::typelevel::{Handler, UART1_IRQ};
 use embassy_rp::interrupt::{Interrupt, InterruptExt};
 use embassy_rp::pac;
 use embassy_rp::peripherals::{PIN_5, UART1};
