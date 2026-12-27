@@ -4,6 +4,23 @@ The two portable libraries use stable Rust 2024, require no allocator and forbid
 
 ## Building a device
 
+Implement [Application](crates/harp-device/src/runtime.rs) and define the register table with `device_registers!`. The [RP platform](platforms/harp-rp/src/lib.rs) supplies the USB driver and optional UART1 receiver. The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) demonstrates what generated bindings could look like. Its bindings are hand-written for API evaluation.
+
+```rust
+device.service(now_us, |app, events| {
+    events.analog_data(app.sample())?;
+    events.after(500).digital_input_state(app.inputs())
+})?;
+```
+
+The example assumes the device-specific publisher trait is in scope. The core captures the service timestamp once. Use `events.at(timestamp)` to attach an earlier capture. The [message queue](crates/harp-device/src/messages.rs) uses 64 slots by default, shared between immediate events and delayed messages. Due messages take precedence in deadline order, with FIFO ties. Other immediate messages remain FIFO. A full queue rejects the new message and increments `dropped_events()`. Standby and disconnect clear queued messages. A transport must retain in-flight bytes until accepted or disconnected.
+
+`after` specifies the earliest transmission time in monotonic microseconds relative to the service call. It preserves the original Harp timestamp across synchronization and controller time changes. Use `Interval` for periodic acquisition, with one sample per poll and missed ticks coalesced. Neither API guarantees delivery latency under backpressure.
+
+The RP UART1 interrupt timestamps each received byte at higher priority than USB. The runtime snapshots the latest complete time code and monotonic counter in one critical section. It applies the mapping before timestamping the next operation. Calls to hardware and USB run outside that critical section. A coherent snapshot prevents torn reads. Corrections and explicit clock writes can still move Harp time backward. Physical alignment and latency require hardware measurements.
+
+### Using a custom transport
+
 1. Combine the [identity registers](crates/harp-device/src/identity.rs) and application handlers into one register table. Create a [session](crates/harp-device/src/session.rs) with that table. The session provides operation control and heartbeat at addresses 10 and 18.
 2. Decode each controller frame with `decode_prefix` and call `Session::dispatch`. Send the returned reply, then drain `next_dump_reply` before processing another request. Resume partial sends from retained bytes to avoid applying a write twice.
 3. Capture events with the [Harp clock](crates/harp-device/src/clock.rs). Check `allows_events()` before enqueueing and before sending. Drop pending events on disconnect or a discard signal. At each Harp second boundary, call `periodic_event` once to select Heartbeat or legacy Alive.
