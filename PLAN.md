@@ -1,18 +1,18 @@
 # Rust Harp core implementation plan
 
-Planning handoff, December 27, 2026. Implementation begins in a future session. The coordinator owns dispatch, integration, review assignment, hardware requests and merges. Start with P0. No board is needed yet.
+Implementation handoff. See [the tracker](https://github.com/bruno-f-cruz/rust-core/issues/6) for progress. The coordinator owns dispatch, integration, review assignment, hardware requests and merges. The next hardware milestone is a real RP board running the minimal firmware against Toolkit Verify.
 
 ## First release
 
 A developer can implement a typed register operation and report a captured event on either Pico generation without assembling a frame. Run the same handlers on a host. The synchronous device engine owns validation, reply and event policy and timestamp semantics. Embassy is the standard firmware runtime on all supported firmware boards. It handles asynchronous transport, scheduling and backpressure. Hardware adapters own peripherals and interrupt safety. Qualify RP2040 and RP2350 ARM separately.
 
-Read [Phase 0](PHASE-0.md), [wire and policy tasks](docs/protocol-work.md) and [board tasks](docs/platform-work.md). Use harp-tech/protocol deef545ebda9ee9eddcfc15d100a410a2f8a3928 as the candidate baseline. Reconcile against live upstream main and open 2.0.0 PRs before coding. Record the selected SHA, normative clauses, unresolved contradictions and proposals separately. Respect MUST, SHOULD and MAY distinctions. Never silently adopt a proposal or existing firmware quirk. QUAC 7b0c018 is a compatibility fixture. A full firmware migration is separate.
+Read [Phase 0](PHASE-0.md), [wire and policy tasks](docs/protocol-work.md) and [board tasks](docs/platform-work.md). Use harp-tech/protocol deef545ebda9ee9eddcfc15d100a410a2f8a3928 as the candidate baseline. Reconcile against live upstream main and open 2.0.0 PRs before coding. Record the selected SHA, normative clauses, unresolved contradictions and proposals separately. Respect MUST, SHOULD and MAY distinctions. Never silently adopt a proposal or existing firmware quirk. QUAC was design context only. It has no integration or qualification tasks.
 
 ## P0 — private setup
 
 1. Verify authenticated access to the user-created bruno-f-cruz/rust-core repository. Verify owner and PRIVATE visibility before uploading anything. Inspect existing history and rules if present. Stop on unexpected ownership, public visibility or ambiguous permissions.
 2. Work in a clean clone preserving local files. For a genuinely empty repository, establish main with an empty base commit only if permitted. All content goes through PRs. Respect organization protections. Never force-push main.
-3. Submit the planning documents and standalone QUAC experiment as a planning PR. Keep the experiment outside Cargo package discovery until adapted. Require independent Sol review of the actual PR.
+3. Submit the planning documents and standalone QUAC experiment as a planning PR. Keep the historical experiment outside Cargo package discovery. Require independent Sol review of the actual PR.
 4. Maintain a private tracker with task ID, owner, dependencies, worktree, base and head SHA, PR, checks, reviewer, open risks and merge SHA. Keep credentials out of logs. Publishing remains disabled.
 
 ## Rust defaults
@@ -45,16 +45,16 @@ Each ID is a PR unless split into smaller independently testable changes. All de
 | F2 | E,F | Terra | Fuzz dispatch and bound proofs for access rejection, no unauthorized state change and handler invocation count. Capture solver results and residual assumptions. Required before release candidate. |
 | G | E | Sol | Common registers and modes. Split identity/version, dump and reset/persistence into consecutive PRs as needed. Test defaults, ordering and interrupted storage with fakes. |
 | H | E | Terra | Clock mapping and bounded captured event delivery in dedicated modules. Test rollover, resynchronization and full queues. Integrate mode filtering after G. |
-| I | G,H | Sol | Adapt QUAC host sketch to public APIs. Exercise reads, writes, external start and completion end to end. Verify independent event and mute policy. Record client compatibility decisions. |
+| I | G,H | Sol | Use a minimal board-independent test device with the common register set and a simple in-memory read/write register. Exercise it on the host and reuse the same handlers on the RP board. |
 | V | I,B | Terra | Time-box a host serial bridge experiment with Toolkit Verify. Record coverage and gaps. Optional for board work and release. |
 | J | I | Terra | Document generated API and compile a handwritten fixture with masks, arrays, handlers and event methods. Supply wire examples for the C# harness. |
 | R | G,H | Terra | Build the [Embassy runtime](docs/platform-work.md#embassy-runtime-r). Test partial transfers, cancellation, saturation, heartbeat and reconnect. Cross-check both ARM targets. |
-| K | I,R | Sol | Link RP2040 USB CDC firmware with clock provider and typed example. Measure linked memory. Request first board after cross-build. |
+| K | I,R | Sol | Link the minimal RP2040 USB CDC firmware and record memory use. Request a dedicated test board, flash it, then run [the first Verify pass](docs/verify.md#first-rp-board). Record results before expanding board support. |
 | L | K | Terra | Link RP2350 ARM, share RP code and isolate startup. Request second board after cross-build. |
 | M | K or L per board | Sol | Separate PRs for sync capture, persistence/reset and board qualification. Use [Toolkit Verify](docs/verify.md) as the primary device harness. Compare measurements under load to declared budgets. |
 | N | I,R | Terra | Link ESP32-S3 firmware with the same Embassy runtime and qualify it with Verify and hardware measurements. |
 
-Prioritize the Pico release including R. Run N alongside Pico work when capacity permits and require separate ESP32-S3 evidence before claiming support. Hardware-dependent PRs wait for evidence. Cross-build-only PRs may merge as experimental with limitations documented. Require both Pico acceptance records with each required clause covered by passing Verify tests or independent evidence for a reviewer-approved harness gap, F and F2 results and a clean downstream build of the J handwritten fixture for a release candidate. K uses the I handlers and can run alongside J. R can run alongside I with a different author. Real generated output is a later interoperability milestone. Do not publish.
+Complete the common registers and Embassy USB path, then prioritize K. J and V do not gate K. Start N after the first RP run and require separate ESP32-S3 evidence before claiming support. Hardware-dependent PRs wait for evidence. Cross-build-only PRs may merge as experimental with limitations documented. Require both Pico acceptance records with each required clause covered by passing Verify tests or independent evidence for a reviewer-approved harness gap, F and F2 results and a clean downstream build of the J handwritten fixture for a release candidate. K uses the I handlers. R can run alongside I with a different author. Real generated output is a later interoperability milestone. Do not publish.
 
 ## Generator boundary
 

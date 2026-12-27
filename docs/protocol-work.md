@@ -24,7 +24,7 @@ Frame lengths, checksums, and timestamp fields were checked independently of Rus
 | Set OperationControl to Active | `02 05 0A FF 01 E5 F6` |
 | Applied Active reply at second 14, tick 1 | `02 0B 0A FF 11 0E 00 00 00 01 00 E5 1B` |
 | Active and synchronized heartbeat at second 14 | `03 0C 12 FF 12 0E 00 00 00 00 00 03 00 43` |
-| Forbidden read of QUAC DacStart at the reply instant | `09 0A 2A FF 11 0E 00 00 00 01 00 5C` |
+| Forbidden read of example register 42 at the reply instant | `09 0A 2A FF 11 0E 00 00 00 01 00 5C` |
 | Signed array `[1, 0, 2]` at second 10872, tick 23156 | `03 10 2C FF 92 78 2A 00 00 74 5A 01 00 00 00 02 00 43` |
 | Maximum U8 frame | `03 FF 20 FF 01` + 251 zero bytes + `22` |
 
