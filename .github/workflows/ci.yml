@@ -77,12 +77,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y socat
           dotnet tool restore
-      - run: |
-          cd tools/harp-host
-          cargo generate-lockfile
-          echo BEGINLOCK
-          gzip -c Cargo.lock | base64
-          echo ENDLOCK
+      - working-directory: tools/harp-host
+        run: |
+          cargo fmt -- --check
+          cargo clippy --locked --all-targets -- -D warnings
           cargo build --locked
       - run: python3 scripts/verify-host.py
       - if: always()
@@ -95,8 +93,10 @@ jobs:
         with:
           name: toolkit-verify-host
           path: target/verify/
-      - if: always()
-        working-directory: tools/harp-host
-        run: |
-          cargo fmt -- --check
-          cargo clippy --locked --all-targets -- -D warnings
+
+  simulator-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: tools/harp-host
+        run: cargo run --locked -- --help
