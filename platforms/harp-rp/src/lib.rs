@@ -47,18 +47,15 @@ pub async fn run_synced<A: Application>(
     mut service: impl FnMut(&mut A, &mut Events<'_, A::Message>),
 ) {
     let device = RefCell::new(Device::<A>::new(now_us()));
+    let _receiver = sync::Receiver::new(uart, rx);
     let hardware = async {
         loop {
-            device.borrow_mut().service(now_us(), &mut service);
+            let now = sync::snapshot(&device);
+            device.borrow_mut().service(now, &mut service);
             Timer::after_micros(interval_us).await;
         }
     };
-    embassy_futures::join::join3(
-        sync::run(&device, uart, rx),
-        hardware,
-        run(usb, &device),
-    )
-    .await;
+    join(hardware, run(usb, &device)).await;
 }
 
 /// Run the CDC link while the application services its hardware concurrently.
@@ -120,7 +117,8 @@ async fn serve<'d, A: Application>(
             serve_connection(device, &mut sender, &mut receiver),
         )
         .await;
-        device.borrow_mut().disconnect_at(now_us());
+        let now = sync::snapshot(device);
+        device.borrow_mut().disconnect_at(now);
     }
 }
 
@@ -138,7 +136,8 @@ async fn serve_connection<'d, A: Application>(
     let mut input = [0; PACKET_SIZE];
     let mut output = [0; MAX_FRAME_LEN];
     loop {
-        let len = copy_frame(device.borrow_mut().periodic(now_us()), &mut output);
+        let now = sync::snapshot(device);
+        let len = copy_frame(device.borrow_mut().periodic(now), &mut output);
         if len > 0 {
             write_frame(sender, &output[..len]).await?;
         }
@@ -157,7 +156,8 @@ async fn serve_connection<'d, A: Application>(
         };
 
         for &byte in &input[..read?] {
-            let len = copy_frame(device.borrow_mut().receive(byte, now_us()), &mut output);
+            let now = sync::snapshot(device);
+            let len = copy_frame(device.borrow_mut().receive(byte, now), &mut output);
             let replied = len > 0;
             if replied {
                 write_frame(sender, &output[..len]).await?;
@@ -173,7 +173,8 @@ async fn serve_connection<'d, A: Application>(
             }
             if replied {
                 loop {
-                    let len = copy_frame(device.borrow_mut().next_dump(now_us()), &mut output);
+                    let now = sync::snapshot(device);
+                    let len = copy_frame(device.borrow_mut().next_dump(now), &mut output);
                     if len == 0 {
                         break;
                     }

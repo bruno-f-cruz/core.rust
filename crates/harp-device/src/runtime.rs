@@ -20,13 +20,19 @@ impl Message for core::convert::Infallible {
     }
 }
 
+struct Queued<M> {
+    message: M,
+    tag: Option<u32>,
+}
+
 /// A timestamped producer scoped to one acquisition. Scheduling delays delivery
 /// without changing the acquisition timestamp. Deadlines use monotonic time.
 pub struct Events<'a, M, const N: usize = 64> {
-    messages: &'a mut Messages<M, N>,
+    messages: &'a mut Messages<Queued<M>, N>,
     timestamp: Timestamp,
     now_us: u64,
     delay_us: u64,
+    tag: Option<u32>,
 }
 
 impl<M, const N: usize> Events<'_, M, N> {
@@ -45,6 +51,7 @@ impl<M, const N: usize> Events<'_, M, N> {
             timestamp,
             now_us: self.now_us,
             delay_us: self.delay_us,
+            tag: self.tag,
         }
     }
 
@@ -55,7 +62,18 @@ impl<M, const N: usize> Events<'_, M, N> {
         scheduled
     }
 
+    /// Attach local metadata for stale-message suppression, never sent on the wire.
+    pub fn tagged(&mut self, tag: u32) -> Events<'_, M, N> {
+        let mut tagged = self.at(self.timestamp);
+        tagged.tag = Some(tag);
+        tagged
+    }
+
     pub fn send(&mut self, message: M) -> Result<(), SendError> {
+        let message = Queued {
+            message,
+            tag: self.tag,
+        };
         if self.delay_us == 0 {
             self.messages.send(message, self.timestamp)
         } else {
@@ -64,11 +82,10 @@ impl<M, const N: usize> Events<'_, M, N> {
         }
     }
 
-    pub fn retain(&mut self, keep: impl FnMut(&M) -> bool) {
-        self.messages.retain(keep);
+    pub fn retain(&mut self, mut keep: impl FnMut(&M) -> bool) {
+        self.messages.retain(|entry| keep(&entry.message));
     }
 }
-
 
 /// Device-specific state and callbacks, with no transport dependencies.
 pub trait Application: Default + Sized + 'static {
@@ -83,7 +100,7 @@ pub trait Application: Default + Sized + 'static {
     fn mode_changed(&mut self, _active: bool, _now: u64) {}
 
     /// Suppress events superseded by a later command.
-    fn is_current(&self, _message: &Self::Message) -> bool {
+    fn is_current(&self, _message: &Self::Message, _tag: u32) -> bool {
         true
     }
 }
@@ -170,7 +187,7 @@ pub enum Action {
 }
 
 pub struct Device<A: Application, const N: usize = 64> {
-    messages: Messages<A::Message, N>,
+    messages: Messages<Queued<A::Message>, N>,
     state: State<A>,
     session: Session<'static, State<A>>,
     input: [u8; MAX_FRAME_LEN],
@@ -240,6 +257,7 @@ impl<A: Application, const N: usize> Device<A, N> {
             timestamp,
             now_us,
             delay_us: 0,
+            tag: None,
         };
         run(&mut self.state.app, &mut events)
     }
@@ -250,11 +268,14 @@ impl<A: Application, const N: usize> Device<A, N> {
 
     /// The transport owns the returned frame until delivery or disconnect.
     pub fn next_event(&mut self, now_us: u64) -> Option<&[u8]> {
-        while let Some((message, timestamp)) = self.messages.pop_due(now_us) {
-            if self.state.app.is_current(&message) {
-                let len = message.encode(timestamp, &mut self.output).ok()?;
-                return self.output.get(..len);
+        while let Some((entry, timestamp)) = self.messages.pop_due(now_us) {
+            if let Some(tag) = entry.tag
+                && !self.state.app.is_current(&entry.message, tag)
+            {
+                continue;
             }
+            let len = entry.message.encode(timestamp, &mut self.output).ok()?;
+            return self.output.get(..len);
         }
         None
     }

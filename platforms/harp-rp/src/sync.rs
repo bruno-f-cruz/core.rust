@@ -9,14 +9,14 @@ use embassy_rp::peripherals::{PIN_5, UART1};
 use embassy_rp::uart::{Blocking, Config, UartRx};
 use embassy_rp::{Peri, bind_interrupts};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, block_for};
 use harp_device::runtime::{Application, Device};
 use harp_device::sync::{BAUD_RATE, Decoder};
 
 static DECODER: Mutex<CriticalSectionRawMutex, RefCell<Decoder>> =
     Mutex::new(RefCell::new(Decoder::new()));
-static CAPTURE: Signal<CriticalSectionRawMutex, (u64, u32)> = Signal::new();
+static CAPTURE: Mutex<CriticalSectionRawMutex, RefCell<Option<(u64, u32)>>> =
+    Mutex::new(RefCell::new(None));
 
 struct SyncInterrupt;
 
@@ -36,7 +36,7 @@ impl Handler<UART1_IRQ> for SyncInterrupt {
         }
         let capture = DECODER.lock(|decoder| decoder.borrow_mut().push(byte.data(), received_us));
         if let Some(seconds) = capture {
-            CAPTURE.signal((received_us, seconds));
+            CAPTURE.lock(|pending| *pending.borrow_mut() = Some((received_us, seconds)));
         }
     }
 }
@@ -45,12 +45,12 @@ bind_interrupts!(struct SyncIrqs {
     UART1_IRQ => SyncInterrupt;
 });
 
-struct Receiver {
+pub(crate) struct Receiver {
     _uart: UartRx<'static, Blocking>,
 }
 
 impl Receiver {
-    fn new(uart: Peri<'static, UART1>, pin: Peri<'static, PIN_5>) -> Self {
+    pub(crate) fn new(uart: Peri<'static, UART1>, pin: Peri<'static, PIN_5>) -> Self {
         let mut config = Config::default();
         config.baudrate = BAUD_RATE;
         let rx = UartRx::new_blocking(uart, pin, config);
@@ -65,7 +65,7 @@ impl Receiver {
             let _ = regs.uartdr().read();
         }
         DECODER.lock(|decoder| decoder.borrow_mut().reset());
-        CAPTURE.reset();
+        CAPTURE.lock(|pending| *pending.borrow_mut() = None);
 
         Interrupt::UART1_IRQ.set_priority(Priority::P0);
         Interrupt::UART1_IRQ.unpend();
@@ -86,20 +86,19 @@ impl Drop for Receiver {
         Interrupt::UART1_IRQ.disable();
         pac::UART1.uartimsc().write(|_| {});
         pac::UART1.uartcr().write(|_| {});
-        CAPTURE.reset();
+        CAPTURE.lock(|pending| *pending.borrow_mut() = None);
     }
 }
 
-/// Applies synchronization captures on the device task using their IRQ timestamps.
-/// If the task is delayed, only the newest completed capture is needed.
-pub async fn run<A: Application>(
-    device: &RefCell<Device<A>>,
-    uart: Peri<'static, UART1>,
-    rx: Peri<'static, PIN_5>,
-) {
-    let _receiver = Receiver::new(uart, rx);
-    loop {
-        let (received_us, seconds) = CAPTURE.wait().await;
+/// Establish a single ordering point between the IRQ and the counter read.
+/// Clock arithmetic and application code run after interrupts are restored.
+pub(crate) fn snapshot<A: Application>(device: &RefCell<Device<A>>) -> u64 {
+    let (now, capture) = CAPTURE.lock(|pending| {
+        let now = Instant::now().as_micros();
+        (now, pending.borrow_mut().take())
+    });
+    if let Some((received_us, seconds)) = capture {
         device.borrow_mut().synchronize(received_us, seconds);
     }
+    now
 }
