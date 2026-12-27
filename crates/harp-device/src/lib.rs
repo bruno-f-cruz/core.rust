@@ -53,6 +53,8 @@ pub mod clock;
 pub mod events;
 pub mod operation;
 pub mod session;
+pub mod settings;
+pub mod timing;
 
 const REPLY_HEADER_AND_CHECKSUM: usize = MIN_FRAME_LEN + 6;
 const MAX_REPLY_PAYLOAD: usize = MAX_FRAME_LEN - REPLY_HEADER_AND_CHECKSUM;
@@ -60,16 +62,24 @@ const MAX_REPLY_PAYLOAD: usize = MAX_FRAME_LEN - REPLY_HEADER_AND_CHECKSUM;
 /// A handler's current or applied register value and its processing time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Applied<T> {
-    value: T,
+    value: Option<T>,
     timestamp: Option<Timestamp>,
 }
 
 impl<T> Applied<T> {
+    /// Reject the operation with a timestamped, empty error reply.
+    pub const fn error() -> Self {
+        Self {
+            value: None,
+            timestamp: None,
+        }
+    }
+
     /// Records a processing instant from inside a handler, such as the start of
     /// a long-running action. The timestamp uses the device's Harp clock.
     pub const fn at(value: T, timestamp: Timestamp) -> Self {
         Self {
-            value,
+            value: Some(value),
             timestamp: Some(timestamp),
         }
     }
@@ -79,7 +89,7 @@ impl<T> From<T> for Applied<T> {
     /// Uses the dispatch clock immediately after the handler returns.
     fn from(value: T) -> Self {
         Self {
-            value,
+            value: Some(value),
             timestamp: None,
         }
     }
@@ -144,7 +154,7 @@ trait Invoke<D>: Sync {
         state: &mut D,
         request: &Frame<'_>,
         reply: Option<(&mut [u8], &mut dyn FnMut() -> Timestamp)>,
-    ) -> Option<Timestamp>;
+    ) -> Option<(Timestamp, bool)>;
 }
 
 impl<D, T: RegisterValue> Invoke<D> for Handlers<D, T> {
@@ -153,7 +163,7 @@ impl<D, T: RegisterValue> Invoke<D> for Handlers<D, T> {
         state: &mut D,
         request: &Frame<'_>,
         reply: Option<(&mut [u8], &mut dyn FnMut() -> Timestamp)>,
-    ) -> Option<Timestamp> {
+    ) -> Option<(Timestamp, bool)> {
         // The dispatcher validates the operation, element type and count first.
         let applied = match request.message_type.kind {
             MessageKind::Read => (self.read.expect("validated read"))(state),
@@ -165,8 +175,12 @@ impl<D, T: RegisterValue> Invoke<D> for Handlers<D, T> {
         };
         let (output, now) = reply?;
         let timestamp = applied.timestamp.unwrap_or_else(now);
-        applied.value.encode(output);
-        Some(timestamp)
+        if let Some(value) = applied.value {
+            value.encode(output);
+            Some((timestamp, false))
+        } else {
+            Some((timestamp, true))
+        }
     }
 }
 
@@ -256,15 +270,16 @@ impl<'a, D> Dispatcher<'a, D> {
 
         let mut bytes = [0; MAX_REPLY_PAYLOAD];
         let payload = &mut bytes[..payload_len];
-        let timestamp = match register {
+        let (timestamp, error) = match register {
             Some(register) => register
                 .handlers
                 .invoke(state, &request, Some((payload, &mut now)))
                 .expect("timestamped reply"),
-            None => now(),
+            None => (now(), true),
         };
 
-        request.message_type.error = register.is_none();
+        request.message_type.error = error;
+        let payload = if error { &payload[..0] } else { payload };
         let reply = Frame {
             message_type: request.message_type,
             address: request.address,
