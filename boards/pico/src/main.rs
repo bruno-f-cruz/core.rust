@@ -17,12 +17,13 @@ static IMAGE_DEF: harp_rp::hal::block::ImageDef = harp_rp::hal::block::ImageDef:
 // The PAC names the timer interrupt differently on the two chip families.
 macro_rules! firmware {
     ($timer_irq:ident, $alarm:ty, $timer:ident, $timer_init:ident, $usb:ident, $dpram:ident) => {
+        // RTIC 2.2 emits unsafe calls inside generated unsafe functions.
+        #[allow(unsafe_op_in_unsafe_fn)]
         #[rtic::app(device = harp_rp::hal::pac)]
         mod app {
-            use cortex_m::peripheral::NVIC;
             use fugit::ExtU32;
             use harp_fixture::Device;
-            use harp_rp::hal::{self, clocks::Clock, pac, timer::Alarm};
+            use harp_rp::hal::{self, clocks::Clock, timer::Alarm};
             use harp_rp::{SyncReceiver, UsbBus, UsbBusAllocator, UsbTransport};
             use static_cell::StaticCell;
 
@@ -56,8 +57,14 @@ macro_rules! firmware {
                 .unwrap();
                 let mut timer = hal::Timer::$timer_init(p.$timer, &mut p.RESETS, &clocks);
                 let sio = hal::Sio::new(p.SIO);
-                let pins = hal::gpio::Pins::new(p.IO_BANK0, p.PADS_BANK0, sio.gpio_bank0, &mut p.RESETS);
-                let sync = SyncReceiver::new(p.UART1, pins.gpio5, clocks.peripheral_clock.freq(), &mut p.RESETS);
+                let pins =
+                    hal::gpio::Pins::new(p.IO_BANK0, p.PADS_BANK0, sio.gpio_bank0, &mut p.RESETS);
+                let sync = SyncReceiver::new(
+                    p.UART1,
+                    pins.gpio5,
+                    clocks.peripheral_clock.freq(),
+                    &mut p.RESETS,
+                );
                 let bus = USB_BUS.init(UsbBusAllocator::new(UsbBus::new(
                     p.$usb,
                     p.$dpram,
@@ -69,7 +76,15 @@ macro_rules! firmware {
                 let mut alarm = timer.alarm_0().unwrap();
                 alarm.schedule(200.micros()).unwrap();
                 alarm.enable_interrupt();
-                (Shared {}, Local { sync, usb, alarm, device: Device::new(harp_rp::now_us()) })
+                (
+                    Shared {},
+                    Local {
+                        sync,
+                        usb,
+                        alarm,
+                        device: Device::new(harp_rp::now_us()),
+                    },
+                )
             }
 
             #[task(binds = UART1_IRQ, priority = 3, local = [sync])]
@@ -77,15 +92,11 @@ macro_rules! firmware {
                 cx.local.sync.on_interrupt();
             }
 
-            #[task(binds = $timer_irq, priority = 2, local = [alarm])]
-            fn service_timer(cx: service_timer::Context) {
+            // Periodic service is bounded even when USB retains an unread OUT packet.
+            #[task(binds = $timer_irq, priority = 1, local = [alarm, usb, device])]
+            fn usb_service(cx: usb_service::Context) {
                 cx.local.alarm.clear_interrupt();
                 cx.local.alarm.schedule(200.micros()).unwrap();
-                NVIC::pend(pac::Interrupt::USBCTRL_IRQ);
-            }
-
-            #[task(binds = USBCTRL_IRQ, priority = 1, local = [usb, device])]
-            fn usb_interrupt(cx: usb_interrupt::Context) {
                 if let Some(action) = cx.local.usb.poll(cx.local.device) {
                     harp_rp::reset(action);
                 }
@@ -95,7 +106,14 @@ macro_rules! firmware {
 }
 
 #[cfg(feature = "rp2040")]
-firmware!(TIMER_IRQ_0, hal::timer::Alarm0, TIMER, new, USBCTRL_REGS, USBCTRL_DPRAM);
+firmware!(
+    TIMER_IRQ_0,
+    hal::timer::Alarm0,
+    TIMER,
+    new,
+    USBCTRL_REGS,
+    USBCTRL_DPRAM
+);
 #[cfg(feature = "rp2350")]
 firmware!(
     TIMER0_IRQ_0,

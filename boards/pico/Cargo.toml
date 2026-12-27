@@ -16,7 +16,6 @@ rp2350 = ["harp-rp/rp2350", "rtic/thumbv8main-backend"]
 harp-rp = { path = "../../platforms/harp-rp", default-features = false }
 harp-fixture = { path = "../../crates/harp-fixture" }
 cortex-m-rt = "0.7.5"
-cortex-m = "0.7.7"
 rp2040-boot2 = { version = "=0.3.0", optional = true }
 static_cell = "=2.1.1"
 fugit = "0.3"

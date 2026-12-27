@@ -1,10 +1,10 @@
 use harp_device::runtime::{Action, Application, Device};
 use harp_protocol::MAX_FRAME_LEN;
-use usb_device::class_prelude::*;
-use usb_device::prelude::*;
+use usb_device::class_prelude::UsbClass;
+use usb_device::prelude::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd_serial::{CdcAcmClass, USB_CLASS_CDC};
 
-use crate::{DeviceAccess, UsbBus, sync};
+use crate::{DeviceAccess, UsbBus, UsbBusAllocator, sync};
 
 const PACKET_SIZE: usize = 64;
 
@@ -12,9 +12,11 @@ const PACKET_SIZE: usize = 64;
 ///
 /// Poll from one task at least every 10 ms while connected. Shorter intervals
 /// reduce latency for USB transactions and scheduled Harp events.
+/// Use periodic polling since unread OUT packets can hold the USB IRQ asserted
+/// during transmit backpressure.
 pub struct UsbTransport<'a> {
     usb: UsbDevice<'a, UsbBus>,
-    cdc: Cdc<'a>,
+    cdc: CdcAcmClass<'a, UsbBus>,
     connected: bool,
     input: [u8; PACKET_SIZE],
     input_start: usize,
@@ -28,10 +30,7 @@ pub struct UsbTransport<'a> {
 
 impl<'a> UsbTransport<'a> {
     pub fn new<A: Application>(bus: &'a UsbBusAllocator<UsbBus>) -> Self {
-        let cdc = Cdc {
-            class: CdcAcmClass::new(bus, PACKET_SIZE as u16),
-            in_flight: false,
-        };
+        let cdc = CdcAcmClass::new(bus, PACKET_SIZE as u16);
         // Development-only IDs from the original fixture.
         let usb = UsbDeviceBuilder::new(bus, UsbVidPid(0xc0de, 0xcafe))
             .strings(&[StringDescriptors::default().product(A::NAME)])
@@ -62,36 +61,37 @@ impl<'a> UsbTransport<'a> {
     /// An action is ready after the host acknowledges the reply's final
     /// packet, or immediately if the reply was muted.
     pub fn poll<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> Option<Action> {
-        self.usb.poll(&mut [&mut self.cdc]);
+        let _ = self.usb.poll(&mut [&mut self.cdc]);
         let state = self.usb.state();
         if state == UsbDeviceState::Suspend {
             return None;
         }
-        if state != UsbDeviceState::Configured || !self.cdc.class.dtr() {
+        if state != UsbDeviceState::Configured || !self.cdc.dtr() {
             if self.connected {
                 self.disconnect(device);
                 if state != UsbDeviceState::Configured {
                     self.cdc.reset();
                 }
             }
-            if state == UsbDeviceState::Configured {
-                // DTR does not disable the endpoints. Drain stale OUT packets
-                // while closed so they cannot become commands on the next open.
-                let _ = self.cdc.class.read_packet(&mut self.input);
-            }
+            // DTR does not disable the endpoints. Drain stale OUT packets
+            // while closed so they cannot become commands on the next open.
+            let _ = self.cdc.read_packet(&mut self.input);
             return None;
         }
         self.connected = true;
 
-        if self.cdc.in_flight {
-            return None;
-        }
         if self.output_end != 0 {
             self.write_pending();
             return None;
         }
-        if let Some(action) = self.action.take() {
-            return Some(action);
+        if self.action.is_some() {
+            // The RP endpoint is single-buffered. Accepting this probe ZLP
+            // proves the host acknowledged the last packet of the reply.
+            return if self.cdc.write_packet(&[]).is_ok() {
+                self.action.take()
+            } else {
+                None
+            };
         }
 
         if self.dump {
@@ -108,8 +108,15 @@ impl<'a> UsbTransport<'a> {
         }
 
         if self.input_start == self.input_end {
+            let consumed_packet = self.input_end != 0;
             self.input_start = 0;
-            self.input_end = self.cdc.class.read_packet(&mut self.input).unwrap_or(0);
+            self.input_end = 0;
+            // Give due events a slot between input packets, even when the
+            // host always has another packet waiting.
+            if consumed_packet && self.send_event(device) {
+                return None;
+            }
+            self.input_end = self.cdc.read_packet(&mut self.input).unwrap_or(0);
         }
         while self.input_start < self.input_end {
             let byte = self.input[self.input_start];
@@ -131,6 +138,13 @@ impl<'a> UsbTransport<'a> {
             }
         }
 
+        self.input_start = 0;
+        self.input_end = 0;
+        self.send_event(device);
+        None
+    }
+
+    fn send_event<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> bool {
         self.output_end = device.with(|device| {
             let now = sync::snapshot(device);
             let periodic = device.periodic(now);
@@ -140,22 +154,18 @@ impl<'a> UsbTransport<'a> {
                 copy_frame(device.next_event(now), &mut self.output)
             }
         });
-        if self.output_end != 0 {
-            self.write_pending();
+        if self.output_end == 0 {
+            return false;
         }
-        None
+        self.write_pending();
+        true
     }
 
     fn write_pending(&mut self) {
         // If the last data packet was full, output_start reaches output_end
         // while the frame remains pending. The next packet is the required ZLP.
         let end = self.output_end.min(self.output_start + PACKET_SIZE);
-        if let Ok(written) = self
-            .cdc
-            .class
-            .write_packet(&self.output[self.output_start..end])
-        {
-            self.cdc.in_flight = true;
+        if let Ok(written) = self.cdc.write_packet(&self.output[self.output_start..end]) {
             self.output_start += written;
             if self.output_start == self.output_end && written < PACKET_SIZE {
                 self.output_start = 0;
@@ -183,35 +193,4 @@ fn copy_frame(frame: Option<&[u8]>, output: &mut [u8; MAX_FRAME_LEN]) -> usize {
     let bytes = frame.unwrap_or_default();
     output[..bytes.len()].copy_from_slice(bytes);
     bytes.len()
-}
-
-// Track bulk IN completion alongside the CDC driver's control state.
-struct Cdc<'a> {
-    class: CdcAcmClass<'a, UsbBus>,
-    in_flight: bool,
-}
-
-impl UsbClass<UsbBus> for Cdc<'_> {
-    fn get_configuration_descriptors(&self, writer: &mut DescriptorWriter) -> usb_device::Result<()> {
-        self.class.get_configuration_descriptors(writer)
-    }
-
-    fn reset(&mut self) {
-        self.class.reset();
-        self.in_flight = false;
-    }
-
-    fn control_in(&mut self, transfer: ControlIn<UsbBus>) {
-        self.class.control_in(transfer);
-    }
-
-    fn control_out(&mut self, transfer: ControlOut<UsbBus>) {
-        self.class.control_out(transfer);
-    }
-
-    fn endpoint_in_complete(&mut self, address: EndpointAddress) {
-        if address == self.class.write_ep().address() {
-            self.in_flight = false;
-        }
-    }
 }
