@@ -131,3 +131,25 @@ fn disconnect_abandons_dump_and_partial_input_and_enters_standby() {
     exchange(&mut device, &ACTIVE, 1_000_002);
     assert!(device.periodic(2_000_000).is_some());
 }
+
+#[test]
+fn generated_client_reads_accept_zero_placeholders_without_writing() {
+    let mut device = Device::new(0);
+    exchange(&mut device, &WRITE_APP, 0);
+    exchange(&mut device, &ACTIVE, 0);
+    // Bonsai.Harp 3.6.1 FromPayload(Read, default) emits these first two frames.
+    let cases: &[(&[u8], &[u8])] = &[
+        (&[1, 6, 0, 255, 2, 0, 0, 8], &[0, 0]),
+        (&[1, 8, 8, 255, 4, 0, 0, 0, 0, 20], &[42, 0, 0, 0]),
+        (&[1, 6, 32, 255, 2, 0, 0, 40], &[0x34, 0x12]),
+        (&[1, 5, 10, 255, 1, 0, 16], &[0xe5]),
+        (&[1, 6, 18, 255, 2, 0, 0, 26], &[2, 0]),
+    ];
+    for &(request, expected) in cases {
+        let bytes = exchange(&mut device, request, 42_000_000);
+        let (frame, _) = decode_prefix(bytes).unwrap();
+        assert!(!frame.message_type.error);
+        assert_eq!(frame.message_type.kind, MessageKind::Read);
+        assert_eq!(frame.payload.as_bytes(), expected);
+    }
+}
