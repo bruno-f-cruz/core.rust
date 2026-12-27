@@ -1,132 +1,137 @@
 //! RP2040/RP2350 UART1 receiver for the Harp Synchronization Clock.
 
-use core::cell::RefCell;
+use core::cell::Cell;
 
-use embassy_rp::Peri;
-#[cfg(not(feature = "rtic"))]
-use embassy_rp::bind_interrupts;
-#[cfg(not(feature = "rtic"))]
-use embassy_rp::interrupt::Priority;
-#[cfg(not(feature = "rtic"))]
-use embassy_rp::interrupt::typelevel::{Handler, UART1_IRQ};
-use embassy_rp::interrupt::{Interrupt, InterruptExt};
-use embassy_rp::pac;
-use embassy_rp::peripherals::{PIN_5, UART1};
-use embassy_rp::uart::{Blocking, Config, UartRx};
-use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
-use embassy_time::{Duration, Instant, block_for};
+use critical_section::Mutex;
 use harp_device::runtime::{Application, Device};
 use harp_device::sync::{BAUD_RATE, Decoder};
 
-static DECODER: Mutex<CriticalSectionRawMutex, RefCell<Decoder>> =
-    Mutex::new(RefCell::new(Decoder::new()));
-static CAPTURE: Mutex<CriticalSectionRawMutex, RefCell<Option<(u64, u32)>>> =
-    Mutex::new(RefCell::new(None));
+use crate::hal::{
+    fugit::HertzU32,
+    gpio::{Function, FunctionUart, Pin, PullType, PullUp, bank0::Gpio5},
+    pac,
+};
 
-fn receive() {
-    let received_us = Instant::now().as_micros();
-    let regs = pac::UART1;
-    if regs.uartfr().read().rxfe() {
-        return;
-    }
-
-    // With the FIFO disabled, reading the single byte clears the RX IRQ.
-    let byte = regs.uartdr().read();
-    if byte.oe() || byte.be() || byte.pe() || byte.fe() {
-        DECODER.lock(|decoder| decoder.borrow_mut().reset());
-        return;
-    }
-    let capture = DECODER.lock(|decoder| decoder.borrow_mut().push(byte.data(), received_us));
-    if let Some(seconds) = capture {
-        CAPTURE.lock(|pending| *pending.borrow_mut() = Some((received_us, seconds)));
-    }
-}
-
-#[cfg(not(feature = "rtic"))]
-struct SyncInterrupt;
-
-#[cfg(not(feature = "rtic"))]
-impl Handler<UART1_IRQ> for SyncInterrupt {
-    unsafe fn on_interrupt() {
-        receive();
-    }
-}
-
-#[cfg(not(feature = "rtic"))]
-bind_interrupts!(struct SyncIrqs {
-    UART1_IRQ => SyncInterrupt;
-});
+static CAPTURE: Mutex<Cell<Option<(u64, u32)>>> = Mutex::new(Cell::new(None));
 
 /// UART1 receiver for Harp clock time codes on GPIO5.
 pub struct Receiver {
-    _uart: UartRx<'static, Blocking>,
+    uart: pac::UART1,
+    _pin: Pin<Gpio5, FunctionUart, PullUp>,
+    decoder: Decoder,
 }
 
 impl Receiver {
-    /// Configure UART1 for clock reception. With RTIC, call this in init
-    /// and bind UART1_IRQ to `Self::on_interrupt` in the application.
-    pub fn new(uart: Peri<'static, UART1>, pin: Peri<'static, PIN_5>) -> Self {
-        let mut config = Config::default();
-        config.baudrate = BAUD_RATE;
-        let rx = UartRx::new_blocking(uart, pin, config);
-        // Keep the input at the UART idle level without a clock attached.
-        pac::PADS_BANK0.gpio(5).modify(|w| {
-            w.set_pue(true);
-            w.set_pde(false);
-        });
+    /// Configure GPIO5 and UART1 for reception at 100 kbaud, 8N1.
+    ///
+    /// Bind UART1_IRQ to [`Self::on_interrupt`] at high priority. Initialize
+    /// the hardware timer at 1 MHz before enabling the interrupt.
+    pub fn new<F: Function, P: PullType>(
+        uart: pac::UART1,
+        pin: Pin<Gpio5, F, P>,
+        peripheral_clock: HertzU32,
+        resets: &mut pac::RESETS,
+    ) -> Self {
+        // UART idle is high, including when the clock is disconnected.
+        let pin = pin.into_pull_type().into_function();
 
-        let regs = pac::UART1;
-        regs.uartcr().write(|_| {});
-        // Wait for any in-flight character before changing the line control.
-        block_for(Duration::from_micros(15 * 1_000_000 / u64::from(BAUD_RATE)));
-        // The isolated final byte must raise RX immediately on reception.
-        regs.uartlcr_h().modify(|w| w.set_fen(false));
-        if !regs.uartfr().read().rxfe() {
-            let _ = regs.uartdr().read();
+        resets.reset().modify(|_, w| w.uart1().set_bit());
+        resets.reset().modify(|_, w| w.uart1().clear_bit());
+        while resets.reset_done().read().uart1().bit_is_clear() {
+            core::hint::spin_loop();
         }
-        DECODER.lock(|decoder| decoder.borrow_mut().reset());
-        CAPTURE.lock(|pending| *pending.borrow_mut() = None);
 
-        #[cfg(not(feature = "rtic"))]
-        Interrupt::UART1_IRQ.set_priority(Priority::P0);
-        Interrupt::UART1_IRQ.unpend();
-        regs.uartimsc().write(|w| w.set_rxim(true));
-        // SAFETY: SyncIrqs binds UART1_IRQ, and its receive state is ready.
-        #[cfg(not(feature = "rtic"))]
-        unsafe {
-            Interrupt::UART1_IRQ.enable()
-        };
-        regs.uartcr().write(|w| {
-            w.set_uarten(true);
-            w.set_rxe(true);
-        });
+        // The PL011 divisor is clk_peri / (16 * baud), with six fractional bits.
+        let divisor = (4 * u64::from(peripheral_clock.to_Hz()) + u64::from(BAUD_RATE / 2))
+            / u64::from(BAUD_RATE);
+        assert!(
+            (64..=(u64::from(u16::MAX) * 64 + 63)).contains(&divisor),
+            "peripheral clock is outside the UART baud divisor range"
+        );
+        // SAFETY: The range check bounds the integer divider, and the mask
+        // bounds the fractional divider to its six-bit field.
+        uart.uartibrd()
+            .write(|w| unsafe { w.baud_divint().bits((divisor >> 6) as u16) });
+        uart.uartfbrd()
+            .write(|w| unsafe { w.baud_divfrac().bits((divisor & 63) as u8) });
+        // The line-control write latches the divisors. Keep the FIFO disabled
+        // so the isolated final byte raises the RX interrupt immediately.
+        // SAFETY: WLEN=3 is the PL011 encoding for eight data bits.
+        uart.uartlcr_h().write(|w| unsafe { w.wlen().bits(3) });
+        cortex_m::peripheral::NVIC::unpend(pac::Interrupt::UART1_IRQ);
+        uart.uartimsc().write(|w| w.rxim().set_bit());
+        uart.uartcr()
+            .write(|w| w.uarten().set_bit().rxe().set_bit().txe().clear_bit());
 
-        Self { _uart: rx }
+        Self {
+            uart,
+            _pin: pin,
+            decoder: Decoder::new(),
+        }
     }
 
     /// Process one UART byte and publish a completed clock capture, if any.
-    #[cfg(feature = "rtic")]
     pub fn on_interrupt(&mut self) {
-        receive();
+        let received_us = now_us();
+        if self.uart.uartfr().read().rxfe().bit_is_set() {
+            return;
+        }
+
+        // Reading the one-byte holding register clears the RX interrupt.
+        let byte = self.uart.uartdr().read();
+        if byte.oe().bit_is_set()
+            || byte.be().bit_is_set()
+            || byte.pe().bit_is_set()
+            || byte.fe().bit_is_set()
+        {
+            // A write to UARTRSR/UARTECR clears the sticky receive errors.
+            self.uart.uartrsr().reset();
+            self.decoder.reset();
+            return;
+        }
+        if let Some(seconds) = self.decoder.push(byte.data().bits(), received_us) {
+            critical_section::with(|cs| CAPTURE.borrow(cs).set(Some((received_us, seconds))));
+        }
     }
 }
 
 impl Drop for Receiver {
     fn drop(&mut self) {
-        Interrupt::UART1_IRQ.disable();
-        pac::UART1.uartimsc().write(|_| {});
-        pac::UART1.uartcr().write(|_| {});
-        CAPTURE.lock(|pending| *pending.borrow_mut() = None);
+        self.uart.uartimsc().reset();
+        self.uart
+            .uartcr()
+            .write(|w| w.uarten().clear_bit().rxe().clear_bit().txe().clear_bit());
+        critical_section::with(|cs| CAPTURE.borrow(cs).set(None));
+    }
+}
+
+/// Read the free-running RP timer in microseconds.
+///
+/// Initialize the HAL timer (TIMER on RP2040, TIMER0 on RP2350) at 1 MHz
+/// before using this function.
+pub fn now_us() -> u64 {
+    // SAFETY: These read-only registers have no latching or other side
+    // effects and can be read alongside the HAL timer or its alarms.
+    #[cfg(feature = "rp2040")]
+    let timer = unsafe { &*pac::TIMER::ptr() };
+    #[cfg(feature = "rp2350")]
+    let timer = unsafe { &*pac::TIMER0::ptr() };
+
+    let mut high = timer.timerawh().read().bits();
+    loop {
+        let low = timer.timerawl().read().bits();
+        let next_high = timer.timerawh().read().bits();
+        if high == next_high {
+            return (u64::from(high) << 32) | u64::from(low);
+        }
+        high = next_high;
     }
 }
 
 /// Establish a single ordering point between the IRQ and the counter read.
 /// Clock arithmetic and application code run after interrupts are restored.
 pub(crate) fn snapshot<A: Application>(device: &mut Device<A>) -> u64 {
-    let (now, capture) = CAPTURE.lock(|pending| {
-        let now = Instant::now().as_micros();
-        (now, pending.borrow_mut().take())
-    });
+    let (now, capture) = critical_section::with(|cs| (now_us(), CAPTURE.borrow(cs).take()));
     if let Some((received_us, seconds)) = capture {
         device.synchronize(received_us, seconds);
     }
