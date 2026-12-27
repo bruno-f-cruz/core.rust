@@ -1,7 +1,5 @@
 #![no_std]
 
-use core::cell::RefCell;
-
 use cortex_m::peripheral::SCB;
 use harp_device::runtime::{Action, Application, Device};
 
@@ -23,15 +21,9 @@ pub trait DeviceAccess<A: Application> {
     fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R;
 }
 
-impl<A: Application> DeviceAccess<A> for &mut Device<A> {
+impl<A: Application> DeviceAccess<A> for Device<A> {
     fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R {
         f(self)
-    }
-}
-
-impl<A: Application> DeviceAccess<A> for &RefCell<Device<A>> {
-    fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R {
-        f(&mut self.borrow_mut())
     }
 }
 
