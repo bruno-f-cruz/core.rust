@@ -12,7 +12,4 @@ fn main() {
     fs::write(out.join("memory.x"), memory).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rustc-link-arg=-Tlink.x");
-    if cfg!(feature = "rp2040") {
-        println!("cargo:rustc-link-arg=-Tlink-rp.x");
-    }
 }
