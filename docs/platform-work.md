@@ -22,7 +22,7 @@ Use RTIC for scheduling and interrupt ownership, the RP HAL for peripherals, and
 
 ## RP scheduling qualification
 
-The Pico fixture runs RTIC on RP2040 and RP2350 ARM. UART1 captures sync in its IRQ and a low-priority timer interrupt services USB. Periodic USB polling limits work even if the host leaves a packet unread. Hobgoblin binds GPIO Bank 0 for both-edge input capture and runs an independent alarm for output service and ADC acquisition. ADC conversions are sequential and the software pulse scheduler still runs from a periodic alarm. GPIO edges can coalesce under interrupt load. The active timing measurements below are required before using the port in an experiment.
+The Pico fixture runs RTIC on RP2040 and RP2350 ARM. UART1 captures sync in its IRQ and a low-priority timer interrupt services USB. Periodic USB polling limits work even if the host leaves a packet unread. Core CI builds the Pico fixture for both RP targets. Downstream firmware builds and hardware qualification belong to the device project.
 
 Begin on a single RP core. Capture UART synchronization, GPIO edges and ADC acquisition timestamps at the peripheral or interrupt. Schedule pulse transitions with timer alarms or PWM. Keep clock mutation and timestamp reads coherent across interrupts and preserve captured timestamps when USB stalls.
 
