@@ -4,7 +4,7 @@ Reviewed December 27, 2026. Scope covers the protocol, device generation, QUAC a
 
 ## Evidence and scope
 
-Use [protocol deef545](https://github.com/harp-tech/protocol/tree/deef545ebda9ee9eddcfc15d100a410a2f8a3928) from November 20 as the reproducible baseline and [QUAC 7b0c018](https://github.com/AllenNeuralDynamics/harp.device.quac/tree/7b0c0186a47d28616013b2374c9907f3e5fe6f09) as a migration fixture. The [2.0.0 milestone](https://github.com/harp-tech/protocol/milestone/1) available to this review is an August 25 snapshot. GitHub's live API and PR list were inaccessible. The two PRs below were linked there. Recheck current status, head commits and any additional PRs before freezing a release. Local proposal branches provide design evidence only.
+Use [protocol deef545](https://github.com/harp-tech/protocol/tree/deef545ebda9ee9eddcfc15d100a410a2f8a3928) from November 20 as the reproducible baseline and [QUAC 7b0c018](https://github.com/AllenNeuralDynamics/harp.device.quac/tree/7b0c0186a47d28616013b2374c9907f3e5fe6f09) as historical design context only. The [2.0.0 milestone](https://github.com/harp-tech/protocol/milestone/1) available to this review is an August 25 snapshot. GitHub's live API and PR list were inaccessible. The two PRs below were linked there. Recheck current status, head commits and any additional PRs before freezing a release. Local proposal branches provide design evidence only.
 
 | Source | Consequence for the implementation |
 |---|---|
@@ -26,9 +26,9 @@ Use C# Harp.Generators to validate and normalize YAML and emit checked-in no_std
 4. Generate typed request decoding, a handler trait, an event enum containing only supported events, bounded codecs and register descriptors. Offer stored values with default readback for ordinary settings. Generate explicit callbacks for commands and live hardware. Opt into channel grouping only when signatures match and the author declares the group.
 5. Generate a test case per supported and forbidden operation, plus boundary inputs. Independently hand-author golden frames and expected state transitions. A generator that produces both sides of a test can reproduce the same mistake twice.
 
-## QUAC as the acceptance device
+## QUAC design observations
 
-Compare [device.yml](https://github.com/AllenNeuralDynamics/harp.device.quac/blob/7b0c018/device.yml) with [quac_app.cpp](https://github.com/AllenNeuralDynamics/harp.device.quac/blob/7b0c018/firmware/src/quac_app.cpp). The following is a proposed migration for device 1411.
+Compare [device.yml](https://github.com/AllenNeuralDynamics/harp.device.quac/blob/7b0c018/device.yml) with [quac_app.cpp](https://github.com/AllenNeuralDynamics/harp.device.quac/blob/7b0c018/firmware/src/quac_app.cpp). This example illustrates the register capabilities that informed the API. No QUAC port is planned.
 
 | Address | Register | Read / write / event | Rust representation |
 |---|---|---|---|
@@ -40,17 +40,17 @@ Compare [device.yml](https://github.com/AllenNeuralDynamics/harp.device.quac/blo
 | 42 | DacStart | no / yes / yes | AnalogOutputs |
 | 45 | DacFinished | no / no / yes | AnalogOutputs |
 
-Both DOPortState and DOPortSet say access: Write. Only the first has readback. Ask the device maintainer to review a migration manifest for ambiguous legacy entries. For DacStart, write read: false, write: true and event: true. For DacFinished, explicitly set read: false. Omitting it would silently enable reads.
+Both DOPortState and DOPortSet say access: Write. Only the first has readback. Legacy access flags alone cannot establish readability. For DacStart, write read: false, write: true and event: true. For DacFinished, explicitly set read: false. Omitting it would silently enable reads.
 
 ### Handler contract
 
 See [the compilable sketch](examples/quac_api.rs). A read returns the current value. A write returns the value actually applied. Neither receives a frame or transport. The synchronous engine validates requests, applies reply mute policy and timestamps operations. The Embassy adapter reserves required reply capacity before irreversible actions and tracks write progress. It must not replay an action on transport retry. A fast handler can return a value directly. Also offer an explicit timed result for a long action whose start precedes the handler's return.
 
-The [device contract](https://github.com/harp-tech/protocol/blob/deef545/Device.md) distinguishes forbidden access from application conditions. QUAC's write_dac_start sends WRITE_ERROR for unready channels. The specification discourages this for configuration-dependent failures. The example proposes all-or-none start with a zero applied mask if nothing starts. Confirm that choice with existing clients before migration. Do not silently generalize it to other registers. Hardware must implement the atomic readiness check and start.
+The [device contract](https://github.com/harp-tech/protocol/blob/deef545/Device.md) distinguishes forbidden access from application conditions. QUAC's write_dac_start sends WRITE_ERROR for unready channels. The specification discourages this for configuration-dependent failures. The example proposes all-or-none start with a zero applied mask if nothing starts. Do not silently generalize it to other registers. Hardware must implement the atomic readiness check and start.
 
 An external trigger reports DacStart at capture time. A controller start gets its write reply without a synthetic trigger event. Completion reports DacFinished independently. Capture the mask by value and preserve the clock mapping from capture, even across resynchronization. The example uses an opaque test tick. Production capture needs a synchronized instant or a retained mapping epoch. Keep operation-mode event filtering separate from reply muting. On queue overflow return the unsent observation to the caller and count losses if explicitly dropped.
 
-### Independent acceptance tests
+### Historical examples of device-specific tests
 
 - Read 42, read 45 and write 45 must generate access errors unless replies are muted. No player callback runs. A dump excludes unreadable commands and events.
 - Write 42 with AO0 ready and AO1 unavailable. Assert no partial start. Test both the proposed applied-mask policy and an explicit legacy comparison fixture.

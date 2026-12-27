@@ -1,6 +1,6 @@
 # Platform work plan
 
-The protocol baseline is deef545 and the QUAC acceptance fixture is 7b0c018. Record toolchains, board revisions and test equipment. Confirm protocol proposal status before release.
+The protocol baseline is deef545. Use the same minimal test device on each board. Record toolchains, board revisions and test equipment. Confirm protocol proposal status before release.
 
 ## Shared foundations
 
@@ -17,15 +17,15 @@ Implement one firmware runtime in harp-embassy. Host simulation calls the same s
 
 ## Platform stages
 
-1. **RP2040.** Cross-build a minimal board application, then add USB CDC transport, identity and synchronized clock providers. Integrate QUAC handlers with atomic readiness and start, all-or-none multi-channel writes and bounded event queues. Measure memory, stack, throughput, interrupt latency and flash stalls. This is the first hardware integration.
-2. **RP2350 ARM.** Cross-build the same core and QUAC contract for the selected ARM target and board revision. Implement its transport, clock, interrupt and flash integration. Repeat the hardware measurements and full acceptance suite on that board. Record target-specific limits and check shared core assumptions.
+1. **RP2040.** Cross-build a minimal board application, then add USB CDC transport, identity and synchronized clock providers. Use an in-memory application register and built-in heartbeat events. Flash the test board and run [Toolkit Verify](verify.md#first-rp-board) as soon as the USB path works. Measure memory, stack, throughput, interrupt latency and flash stalls. This is the first hardware integration.
+2. **RP2350 ARM.** Cross-build the same core and test device for the selected ARM target and board revision. Implement its transport, clock, interrupt and flash integration. Repeat the hardware measurements and full acceptance suite on that board. Record target-specific limits and check shared core assumptions.
 3. **ESP32-S3.** Cross-build for the selected esp-hal toolchain and board with Embassy, then implement transport, clock and critical-section providers. Exercise the shared core under the actual interrupt and task arrangement, including concurrent event capture and delayed transport. Measure memory, stack, latency and throughput with the deployed configuration. Do not infer its behavior from the RP boards.
 
 ## Hardware handoffs and acceptance
 
 Request each board and its documented revision, flashing and debug access, transport connection, clock source, power and a controllable test fixture when its cross-build and host contract tests pass.
 
-Begin HIL only after flashing, recovery, serial or USB loopback and clock observation work on the actual board. Follow [Toolkit Verify qualification](verify.md) for device conformance and alignment. Supplement with independent physical timing measurements and targeted gaps such as QUAC readiness and atomic updates on the appropriate fixture. Delay transport while capturing start and completion, change clock mapping before draining, and verify payloads and capture instants. Saturate queues and account for returned or explicitly dropped observations. Test timing under representative interrupt and flash load.
+Begin HIL only after flashing, recovery, serial or USB loopback and clock observation work on the actual board. Follow [Toolkit Verify qualification](verify.md) for device conformance and alignment. Supplement with independent physical timing measurements and targeted gaps such as dump coverage at 16–19. Delay transport while capturing events, change clock mapping before draining, and verify payloads and capture instants. Saturate queues and account for returned or explicitly dropped observations. Test timing under representative interrupt and flash load.
 
-A platform passes only when the actual firmware passes its applicable suite and measured resource and timing results meet limits agreed for that board. Record firmware commit, fixture versions, measurements, failures and untested features. Repeat after relevant firmware or hardware changes. Resolve the proposed QUAC applied-mask policy with existing clients before migration.
+A platform passes only when the actual firmware passes its applicable suite and measured resource and timing results meet limits agreed for that board. Record firmware commit, fixture versions, measurements, failures and untested features. Repeat after relevant firmware or hardware changes.
 
