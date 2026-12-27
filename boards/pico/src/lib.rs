@@ -1,0 +1,190 @@
+#![no_std]
+
+use core::cell::RefCell;
+use cortex_m::peripheral::SCB;
+use embassy_futures::join::join;
+use embassy_futures::select::{Either, select};
+use embassy_rp::bind_interrupts;
+use embassy_rp::peripherals::USB;
+use embassy_rp::usb::{Driver, InterruptHandler};
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+use embassy_sync::signal::Signal;
+use embassy_time::{Instant, Timer};
+use embassy_usb::class::cdc_acm::{CdcAcmClass, ControlChanged, Receiver, Sender, State};
+use embassy_usb::driver::EndpointError;
+use harp_device::runtime::{Action, Application, Device};
+use harp_protocol::MAX_FRAME_LEN;
+
+const PACKET_SIZE: usize = 64;
+
+type UsbDriver<'d> = Driver<'d, USB>;
+type Deconfigured = Signal<NoopRawMutex, ()>;
+
+struct ConfigurationHandler<'a>(&'a Deconfigured);
+
+impl embassy_usb::Handler for ConfigurationHandler<'_> {
+    fn configured(&mut self, configured: bool) {
+        if !configured {
+            self.0.signal(());
+        }
+    }
+}
+
+bind_interrupts!(struct Irqs {
+    USBCTRL_IRQ => InterruptHandler<USB>;
+});
+
+/// Run the CDC link while the application services its hardware concurrently.
+/// No device borrow is held across USB I/O.
+pub async fn run<A: Application>(usb: embassy_rp::Peri<'static, USB>, device: &RefCell<Device<A>>) {
+    let driver = Driver::new(usb, Irqs);
+    // Development-only IDs from the Embassy USB serial example.
+    let mut config = embassy_usb::Config::new(0xc0de, 0xcafe);
+    config.product = Some(A::NAME);
+
+    let mut configuration_descriptor = [0; 128];
+    let mut bos_descriptor = [0; 32];
+    let mut control_buffer = [0; PACKET_SIZE];
+    let mut cdc_state = State::new();
+    let deconfigured = Deconfigured::new();
+    let mut configuration_handler = ConfigurationHandler(&deconfigured);
+    let mut builder = embassy_usb::Builder::new(
+        driver,
+        config,
+        &mut configuration_descriptor,
+        &mut bos_descriptor,
+        &mut [],
+        &mut control_buffer,
+    );
+    let cdc = CdcAcmClass::new(&mut builder, &mut cdc_state, PACKET_SIZE as u16);
+    builder.handler(&mut configuration_handler);
+    let mut usb = builder.build();
+
+    join(usb.run(), serve(cdc, &deconfigured, device)).await;
+}
+
+async fn serve<'d, A: Application>(
+    cdc: CdcAcmClass<'d, UsbDriver<'d>>,
+    deconfigured: &Deconfigured,
+    device: &RefCell<Device<A>>,
+) {
+    let (mut sender, mut receiver, control) = cdc.split_with_control();
+
+    'connections: loop {
+        receiver.wait_connection().await;
+        deconfigured.reset();
+        // A serial close does not reset the USB endpoints. Drain queued OUT
+        // packets while DTR is low so they cannot become new commands.
+        let mut discard = [0; PACKET_SIZE];
+        while !control.dtr() {
+            let ready = wait_for_dtr(&control, true);
+            let read = receiver.read_packet(&mut discard);
+            match select(deconfigured.wait(), select(ready, read)).await {
+                Either::Second(Either::First(())) => break,
+                Either::Second(Either::Second(Ok(_))) => continue,
+                _ => continue 'connections,
+            }
+        }
+        // The HAL may keep waiting after endpoint disable. Monitor USB state
+        // even during backpressure. Packet I/O commits in its final poll.
+        let _ = select(
+            select(wait_for_dtr(&control, false), deconfigured.wait()),
+            serve_connection(device, &mut sender, &mut receiver),
+        )
+        .await;
+        device.borrow_mut().disconnect_at(now_us());
+    }
+}
+
+async fn wait_for_dtr(control: &ControlChanged<'_>, asserted: bool) {
+    while control.dtr() != asserted {
+        control.control_changed().await;
+    }
+}
+
+async fn serve_connection<'d, A: Application>(
+    device: &RefCell<Device<A>>,
+    sender: &mut Sender<'d, UsbDriver<'d>>,
+    receiver: &mut Receiver<'d, UsbDriver<'d>>,
+) -> Result<(), EndpointError> {
+    let mut input = [0; PACKET_SIZE];
+    let mut output = [0; MAX_FRAME_LEN];
+    loop {
+        let len = copy_frame(device.borrow_mut().periodic(now_us()), &mut output);
+        if len > 0 {
+            write_frame(sender, &output[..len]).await?;
+        }
+        // Limit each batch so continuous events cannot starve commands.
+        for _ in 0..8 {
+            let len = copy_frame(device.borrow_mut().next_event(), &mut output);
+            if len == 0 {
+                break;
+            }
+            write_frame(sender, &output[..len]).await?;
+        }
+        let Either::First(read) =
+            select(receiver.read_packet(&mut input), Timer::after_micros(200)).await
+        else {
+            continue;
+        };
+
+        for &byte in &input[..read?] {
+            let len = copy_frame(device.borrow_mut().receive(byte, now_us()), &mut output);
+            let replied = len > 0;
+            if replied {
+                write_frame(sender, &output[..len]).await?;
+            }
+            let action = device.borrow_mut().take_action();
+            if let Some(action) = action {
+                if replied {
+                    // The single-buffered IN endpoint accepts this ZLP only
+                    // after the host has acknowledged the previous packet.
+                    sender.write_packet(&[]).await?;
+                }
+                reset(action);
+            }
+            if replied {
+                loop {
+                    let len = copy_frame(device.borrow_mut().next_dump(now_us()), &mut output);
+                    if len == 0 {
+                        break;
+                    }
+                    write_frame(sender, &output[..len]).await?;
+                }
+            }
+        }
+    }
+}
+
+fn copy_frame(frame: Option<&[u8]>, output: &mut [u8; MAX_FRAME_LEN]) -> usize {
+    let bytes = frame.unwrap_or_default();
+    output[..bytes.len()].copy_from_slice(bytes);
+    bytes.len()
+}
+
+async fn write_frame<'d>(
+    sender: &mut Sender<'d, UsbDriver<'d>>,
+    frame: &[u8],
+) -> Result<(), EndpointError> {
+    for chunk in frame.chunks(PACKET_SIZE) {
+        sender.write_packet(chunk).await?;
+    }
+    if frame.len().is_multiple_of(PACKET_SIZE) {
+        sender.write_packet(&[]).await?;
+    }
+    Ok(())
+}
+
+fn now_us() -> u64 {
+    Instant::now().as_micros()
+}
+
+fn reset(action: Action) -> ! {
+    match action {
+        Action::Reboot => SCB::sys_reset(),
+        Action::Bootloader => {
+            embassy_rp::rom_data::reset_to_usb_boot(0, 0);
+            SCB::sys_reset();
+        }
+    }
+}
