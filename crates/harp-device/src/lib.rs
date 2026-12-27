@@ -51,6 +51,7 @@ pub use value::RegisterValue;
 
 pub mod clock;
 pub mod events;
+pub mod operation;
 
 const REPLY_HEADER_AND_CHECKSUM: usize = MIN_FRAME_LEN + 6;
 const MAX_REPLY_PAYLOAD: usize = MAX_FRAME_LEN - REPLY_HEADER_AND_CHECKSUM;
