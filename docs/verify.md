@@ -8,9 +8,30 @@ Record one row per requirement with protocol SHA and section, normative strength
 
 Toolkit 305c345 references protocol 11b584b in ProtocolReference.cs. The candidate firmware baseline deef545 includes later access changes. Check DeviceInterfaceSuite and its generated register map against write-only and event-only registers. If an unreadable register appears with GetPayload, Verify attempts a read and treats the expected error reply as a test error. Also check address 15. Toolkit expects a successful zero TimestampOffset read in prerelease tests while deef545 reserves the address and permits omission. Classify mismatches against the pinned specification. Track harness gaps with independent evidence and reviewer sign-off before claiming coverage. Never change compliant firmware to silence an outdated test.
 
-## V — optional host experiment
+## Host simulator
 
-After I, spend at most one engineering day connecting the Rust simulator to Verify through a paired virtual serial connection on a supported runner. Start with identity and round trips. Record setup, reproducible commands, supported tests and teardown. If serial control signals, permissions or timing prevent this, keep hardware runs authoritative and record the blocker. Simulated time cannot establish physical alignment.
+Use Linux or run everything inside one WSL distribution. Install stable Rust, the .NET 8 SDK, Python 3.10+ and `socat`. From the repository root run
+
+```sh
+dotnet tool restore
+cargo build --locked --manifest-path tools/harp-host/Cargo.toml
+python3 scripts/verify-host.py
+```
+
+The script creates two temporary serial endpoints, starts the Rust host, checks identity and a scratch register round trip, restores the scratch value, and runs the pinned Verify prerelease suite. It stops both processes on exit. Inspect `host.html`, `host-verify.log`, `host-verify-exit-code.txt` and `host.log` under `target/verify/`. CI publishes these as `toolkit-verify-host`. A successful job means the smoke test passed and Verify produced a report. Review failures and skips separately.
+
+The host shares the Pico registers and uses monotonic elapsed time. Reset recreates device state. A bootloader command exits after acknowledgement. A virtual serial link does not model USB disconnects, hardware timing, external synchronization or boot ROM behavior. Restart the process between independent runs.
+
+### Native Windows
+
+With a signed virtual null-modem driver providing a dedicated pair such as COM10 and COM11, run these commands in separate terminals after restoring the .NET tool. Replace both names with the paired ports. Never point Verify at an active device.
+
+```powershell
+cargo run --locked --manifest-path tools/harp-host/Cargo.toml -- --port COM10
+dotnet tool run harp.toolkit -- verify --port COM11 --prerelease --report host.html
+```
+
+Stop the simulator with Ctrl+C. The Linux workflow needs no Windows virtual ports.
 
 ## First RP board
 
