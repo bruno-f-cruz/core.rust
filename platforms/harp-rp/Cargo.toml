@@ -11,6 +11,7 @@ resolver = "3"
 default = ["rp2040"]
 rp2040 = ["embassy-rp/rp2040"]
 rp2350 = ["embassy-rp/rp235xa"]
+rtic = ["embassy-time/generic-queue-8"]
 
 [dependencies]
 harp-device = { path = "../../crates/harp-device" }
