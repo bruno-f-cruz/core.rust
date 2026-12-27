@@ -39,6 +39,10 @@ impl ClockRegisters {
         self.clock.capture(counter_us)
     }
 
+    pub(crate) fn next_second(&self, counter_us: u64) -> (u32, u64) {
+        self.clock.next_second(counter_us)
+    }
+
     /// Aligns the next Harp second 672 µs after receipt of the final
     /// synchronization byte. The lock applies to controller writes only.
     pub fn synchronize(&mut self, counter_us: u64, encoded_second: u32) {

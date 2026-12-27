@@ -38,14 +38,27 @@ impl Clock {
 
     /// Quantizes only at capture, wrapping the wire seconds at `u32::MAX`.
     pub fn capture(&self, reference_us: u64) -> Timestamp {
+        let (seconds, micros) = self.exact_time(reference_us);
+        Timestamp {
+            seconds,
+            ticks: (micros / 32) as u16,
+        }
+    }
+
+    pub(crate) fn next_second(&self, now_us: u64) -> (u32, u64) {
+        let (seconds, micros) = self.exact_time(now_us);
+        (
+            seconds.wrapping_add(1),
+            now_us.wrapping_add(SECOND_US - micros),
+        )
+    }
+
+    fn exact_time(&self, reference_us: u64) -> (u32, u64) {
         let elapsed = reference_us.wrapping_sub(self.reference_us);
         // Split before adding so even a full-width counter cannot overflow.
         let micros = self.harp_us + elapsed % SECOND_US;
         let seconds = elapsed / SECOND_US + micros / SECOND_US;
-        Timestamp {
-            seconds: seconds as u32,
-            ticks: ((micros % SECOND_US) / 32) as u16,
-        }
+        (seconds as u32, micros % SECOND_US)
     }
 }
 
@@ -77,5 +90,31 @@ mod tests {
         assert_eq!(parts(clock.capture(772)), (10, 0));
         clock.synchronize(800, u32::MAX);
         assert_eq!(parts(clock.capture(1472)), (0, 0));
+    }
+
+    #[test]
+    fn next_second_uses_unquantized_phase() {
+        let clock = Clock::new(10, 5, 31).unwrap();
+        assert_eq!(clock.next_second(10), (6, 999_979));
+        assert_eq!(clock.next_second(999_978), (6, 999_979));
+        assert_eq!(clock.next_second(999_979), (7, 1_999_979));
+    }
+
+    #[test]
+    fn next_second_wraps_harp_seconds_and_counter_deadline() {
+        let clock = Clock::new(u64::MAX - 3, u32::MAX, 999_995).unwrap();
+        assert_eq!(clock.next_second(u64::MAX), (0, 1));
+        assert_eq!(clock.next_second(0), (0, 1));
+        assert_eq!(clock.next_second(1), (1, 1_000_001));
+    }
+
+    #[test]
+    fn late_sync_can_move_next_boundary_back_one_harp_second() {
+        let mut clock = Clock::new(0, 9, 0).unwrap();
+        assert_eq!(clock.next_second(1_000_001), (11, 2_000_000));
+        clock.synchronize(1_000_001, 9);
+        assert_eq!(clock.next_second(1_000_001), (10, 1_000_673));
+        assert_eq!(clock.next_second(1_000_672), (10, 1_000_673));
+        assert_eq!(clock.next_second(1_000_673), (11, 2_000_673));
     }
 }

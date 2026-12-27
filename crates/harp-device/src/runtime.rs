@@ -246,6 +246,13 @@ impl<A: Application, const N: usize> Device<A, N> {
         self.state.clock.capture(now_us)
     }
 
+    /// Return the upcoming Harp second and its exact monotonic deadline in
+    /// microseconds. The deadline is strictly after `now_us` and can wrap at
+    /// `u64::MAX`. Synchronization and timestamp writes can change the deadline.
+    pub fn next_second(&self, now_us: u64) -> (u32, u64) {
+        self.state.clock.next_second(now_us)
+    }
+
     pub fn service<R>(
         &mut self,
         now_us: u64,
