@@ -224,7 +224,10 @@ impl<A: Application> Device<A> {
     /// Emit at most one event for the latest elapsed second.
     pub fn periodic(&mut self, now_us: u64) -> Option<&[u8]> {
         let second = self.state.clock.capture(now_us).seconds;
-        if self.last_sync.is_some_and(|last| now_us.wrapping_sub(last) < 672) {
+        if self
+            .last_sync
+            .is_some_and(|last| now_us.wrapping_sub(last) < 672)
+        {
             return None;
         }
         if second == self.last_second {
