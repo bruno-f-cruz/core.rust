@@ -74,7 +74,10 @@ impl<T: Element, const N: usize> Shape for [T; N] {
     }
 
     fn encode(self, bytes: &mut [u8]) {
-        for (element, output) in self.into_iter().zip(bytes.chunks_exact_mut(T::TYPE.width())) {
+        for (element, output) in self
+            .into_iter()
+            .zip(bytes.chunks_exact_mut(T::TYPE.width()))
+        {
             element.encode_element(output);
         }
     }
