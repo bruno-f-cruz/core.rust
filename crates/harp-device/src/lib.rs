@@ -53,6 +53,7 @@ pub use value::RegisterValue;
 pub mod clock;
 pub mod events;
 pub mod operation;
+pub mod runtime;
 pub mod session;
 pub mod settings;
 pub mod timing;

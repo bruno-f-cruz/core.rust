@@ -153,3 +153,30 @@ fn generated_client_reads_accept_zero_placeholders_without_writing() {
         assert_eq!(frame.payload.as_bytes(), expected);
     }
 }
+
+#[test]
+fn external_sync_expires_and_changes_heartbeat_status() {
+    let mut device = Device::new(0);
+    exchange(&mut device, &ACTIVE, 0);
+    device.synchronize(100, 42);
+    let heartbeat = device.periodic(772).unwrap();
+    let (frame, _) = decode_prefix(heartbeat).unwrap();
+    assert_eq!(frame.timestamp.unwrap().seconds, 43);
+    assert_eq!(frame.payload.as_bytes(), &[3, 0]);
+    let heartbeat = device.periodic(2_000_772).unwrap();
+    let (frame, _) = decode_prefix(heartbeat).unwrap();
+    assert_eq!(frame.payload.as_bytes(), &[2, 0]);
+}
+
+#[test]
+fn late_sync_does_not_duplicate_a_heartbeat() {
+    let mut device = Device::new(0);
+    exchange(&mut device, &ACTIVE, 0);
+    device.synchronize(100, 42);
+    assert!(device.periodic(772).is_some());
+    assert!(device.periodic(1_000_772).is_some());
+    device.synchronize(1_000_900, 43);
+    assert!(device.periodic(1_001_000).is_none());
+    assert!(device.periodic(1_001_572).is_none());
+    assert!(device.periodic(2_001_572).is_some());
+}
