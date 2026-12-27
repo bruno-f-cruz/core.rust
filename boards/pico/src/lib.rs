@@ -92,7 +92,7 @@ async fn serve<'d, A: Application>(
             serve_connection(device, &mut sender, &mut receiver),
         )
         .await;
-        device.borrow_mut().disconnect();
+        device.borrow_mut().disconnect_at(now_us());
     }
 }
 
