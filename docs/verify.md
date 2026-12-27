@@ -6,11 +6,27 @@ Use the existing [Verify command](https://github.com/harp-tech/toolkit/blob/305c
 
 Record one row per requirement with protocol SHA and section, normative strength, applicable board or fixture, Verify suite and test, required options, expected result, gaps and evidence. Start with core registers, round trips, device interface and clock tests. Review against the actual pinned tool build.
 
-Toolkit 305c345 references protocol 11b584b in ProtocolReference.cs. The candidate firmware baseline deef545 includes later access changes. Check DeviceInterfaceSuite and its generated register map against write-only and event-only registers. For QUAC, reads of 42 and 45 should fail. Inspect the generated public map. If either appears with GetPayload, Verify attempts a read and treats the expected error reply as a test error. Also check address 15. Toolkit expects a successful zero TimestampOffset read in prerelease tests while deef545 reserves the address and permits omission. Classify mismatches against the pinned specification. Track harness gaps with independent evidence and reviewer sign-off before claiming coverage. Never change compliant firmware to silence an outdated test.
+Toolkit 305c345 references protocol 11b584b in ProtocolReference.cs. The candidate firmware baseline deef545 includes later access changes. Check DeviceInterfaceSuite and its generated register map against write-only and event-only registers. If an unreadable register appears with GetPayload, Verify attempts a read and treats the expected error reply as a test error. Also check address 15. Toolkit expects a successful zero TimestampOffset read in prerelease tests while deef545 reserves the address and permits omission. Classify mismatches against the pinned specification. Track harness gaps with independent evidence and reviewer sign-off before claiming coverage. Never change compliant firmware to silence an outdated test.
 
 ## V — optional host experiment
 
 After I, spend at most one engineering day connecting the Rust simulator to Verify through a paired virtual serial connection on a supported runner. Start with identity and round trips. Record setup, reproducible commands, supported tests and teardown. If serial control signals, permissions or timing prevent this, keep hardware runs authoritative and record the blocker. Simulated time cannot establish physical alignment.
+
+## First RP board
+
+Start with a dedicated Pico RP2040 and a USB data cable. The first run needs no reference clock, custom hardware or generated device interface. Use a minimal USB CDC firmware with the common register set, an in-memory application register and periodic heartbeat. Keep external outputs disconnected. Record the build commit, image digest, board model, USB identity and recovery method. Confirm that the selected board can be overwritten. Flash its matching UF2 through BOOTSEL, then identify the newly enumerated serial port. A library cross-check alone does not produce a flashable image.
+
+From the repository root, restore the pinned local tool and confirm version 0.6.2. Substitute the confirmed port for COM3. Run the last command only on the isolated test board. Verify writes device state.
+
+```powershell
+dotnet tool restore
+dotnet tool run harp.toolkit -- --version
+dotnet tool run harp.toolkit -- verify --help
+New-Item -ItemType Directory -Force -Path target/verify
+dotnet tool run harp.toolkit -- verify --port COM3 --prerelease --report target/verify/rp-first.html
+```
+
+Record the exit code immediately and preserve the console log and report before cleaning build outputs. Check reported identity, version scope, failed and skipped cases, and the known address 15 mismatch. Triage results before moving on to the second board. This pass leaves metadata parsing, reference alignment and physical pulse tests open.
 
 ## Qualify each board
 
@@ -19,12 +35,12 @@ Use a freshly powered, isolated test device with safe loads. Verify writes regis
 Pin Toolkit v0.6.2 (305c345) and record firmware SHA, board revision, metadata hash and exact arguments. Use metadata matching the flashed example. Replace example port names before running. This build requires explicit `--prerelease` for v2 tests even when firmware declares v2. Include it on every run intended to cover v2.
 
 ```powershell
-dotnet harp.toolkit verify --port COM3 --metadata device.yml --report declared.html
-dotnet harp.toolkit verify --port COM3 --metadata device.yml --prerelease --report prerelease.html
-dotnet harp.toolkit verify --port COM3 --clock-port COM4 --prerelease --report clock.html
+dotnet tool run harp.toolkit -- verify --port COM3 --metadata device.yml --report declared.html
+dotnet tool run harp.toolkit -- verify --port COM3 --metadata device.yml --prerelease --report prerelease.html
+dotnet tool run harp.toolkit -- verify --port COM3 --clock-port COM4 --prerelease --report clock.html
 ```
 
-For alignment, connect a reference device to the same synchronization bus. For pulse testing also wire its physical pulse output to the tested device and supply `--pps-event` with the actual event register. QUAC address 32 is a digital output register. Never assume it reports pulses. The reference must emit legacy TimestampSeconds events at address 8 under OperationControl 0x81. Confirm this before testing.
+For alignment, connect a reference device to the same synchronization bus. For pulse testing also wire its physical pulse output to the tested device and supply `--pps-event` with the actual event register. Use only a register wired and configured to report the pulse. The reference must emit legacy TimestampSeconds events at address 8 under OperationControl 0x81. Confirm this before testing.
 
 Before testing, record calibrated offset and jitter limits and the minimum valid pair count in the ledger. Set `--clock-samples` accordingly. Evaluate measurements against these limits independently. Verify can report a pass regardless of offset or with fewer pulse pairs than requested. Collect additional external measurements if the report lacks sufficient data.
 
