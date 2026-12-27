@@ -1,3 +1,4 @@
 /target/
+/verification/target/
 /.worktrees/
 *.pdb
