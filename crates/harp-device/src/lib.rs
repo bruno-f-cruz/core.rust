@@ -39,6 +39,7 @@
 
 #![no_std]
 
+pub mod identity;
 mod value;
 
 use harp_protocol::{
