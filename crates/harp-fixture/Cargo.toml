@@ -1,5 +1,5 @@
 [package]
-name = "harp-embassy"
+name = "harp-fixture"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true

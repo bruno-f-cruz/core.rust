@@ -1,6 +1,6 @@
 #![no_std]
 
-//! Host-testable portion of the Embassy USB verification fixture.
+//! Shared verification device for the Pico and host serial transports.
 //! Finish each transmission and drain any dump before accepting another byte.
 
 use harp_device::identity::{self, HasIdentity, Identity, SemanticVersion, Version};
@@ -130,7 +130,7 @@ impl Device {
         }
     }
 
-    /// Discard incomplete frames after 100 ms of silence on the USB link.
+    /// Discard incomplete frames after 100 ms of silence on the serial link.
     pub fn receive(&mut self, byte: u8, now_us: u64) -> Option<&[u8]> {
         if now_us.saturating_sub(self.last_byte) >= 100_000 {
             self.used = 0;
