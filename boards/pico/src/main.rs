@@ -1,5 +1,7 @@
 #![no_std]
 #![no_main]
+// RTIC 2.2 generates unsafe bodies inside unsafe functions from this macro.
+#![allow(unsafe_op_in_unsafe_fn)]
 
 use panic_halt as _;
 
@@ -17,8 +19,6 @@ static IMAGE_DEF: harp_rp::hal::block::ImageDef = harp_rp::hal::block::ImageDef:
 // The PAC names the timer interrupt differently on the two chip families.
 macro_rules! firmware {
     ($timer_irq:ident, $alarm:ty, $timer:ident, $timer_init:ident, $usb:ident, $dpram:ident) => {
-        // RTIC 2.2 emits unsafe calls inside generated unsafe functions.
-        #[allow(unsafe_op_in_unsafe_fn)]
         #[rtic::app(device = harp_rp::hal::pac)]
         mod app {
             use fugit::ExtU32;
@@ -42,6 +42,8 @@ macro_rules! firmware {
 
             #[init]
             fn init(cx: init::Context) -> (Shared, Local) {
+                // SAFETY: RTIC init runs on core 0 with interrupts masked.
+                unsafe { harp_rp::init_runtime() };
                 let mut p = cx.device;
                 let mut watchdog = hal::Watchdog::new(p.WATCHDOG);
                 let clocks = hal::clocks::init_clocks_and_plls(

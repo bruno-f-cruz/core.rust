@@ -1,7 +1,9 @@
-use harp_device::runtime::{Action, Application, Device};
+use harp_device::runtime::{Action, Application};
 use harp_protocol::MAX_FRAME_LEN;
 use usb_device::class_prelude::UsbClass;
-use usb_device::prelude::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
+use usb_device::prelude::{
+    StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid,
+};
 use usbd_serial::{CdcAcmClass, USB_CLASS_CDC};
 
 use crate::{DeviceAccess, UsbBus, UsbBusAllocator, sync};
