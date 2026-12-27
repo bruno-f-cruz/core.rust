@@ -14,13 +14,13 @@ Add [timestamp and configuration handlers](crates/harp-device/src/timing.rs) and
 
 The [fixture](crates/harp-embassy/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32. The [Pico firmware](boards/pico/src/main.rs) runs it over Embassy USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. It has no nonvolatile storage, external sync input, or physical pulse output. Hardware qualification is pending.
 
-Download the `harp-pico-rp2040` artifact from the Rust workflow for the selected commit or build from the repository root.
+Download the `harp-pico-rp2040` artifact from the Rust workflow for the selected commit or build from the repository root. On Ubuntu install `libudev-dev` and `pkg-config` for the converter.
 
 ```sh
 rustup target add thumbv6m-none-eabi
 cargo build --manifest-path boards/pico/Cargo.toml --locked --release --target thumbv6m-none-eabi
 cargo install elf2uf2-rs --version 2.2.0 --locked
-elf2uf2-rs boards/pico/target/thumbv6m-none-eabi/release/harp-pico target/harp-pico.uf2
+elf2uf2-rs boards/pico/target/thumbv6m-none-eabi/release/harp-pico boards/pico/target/harp-pico.uf2
 ```
 
 Follow the [Toolkit Verify procedure](docs/verify.md) with a dedicated original Raspberry Pi Pico. Confirm the image digest before flashing. The RP2350 library check does not qualify this image for Pico 2.
