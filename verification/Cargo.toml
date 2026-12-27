@@ -9,5 +9,6 @@ publish = false
 [dependencies]
 harp-protocol = { path = "../crates/harp-protocol" }
 harp-device = { path = "../crates/harp-device" }
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
