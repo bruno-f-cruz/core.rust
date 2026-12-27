@@ -18,3 +18,13 @@ Run the complementary deterministic host test with
 seed `0x8f3451a2b607c9d3` drives 10,000 iterations covering arbitrary inputs, valid frames of every payload type and varied
 length, and single-bit mutations with and without checksum repair. This is
 sampling, not exhaustive verification.
+
+The `dispatch_rejects_invalid_requests_and_invokes_once` harness models one
+write-only U8 register at address 42, arbitrary address, port, operation, error
+flag, mute state and output capacity (0 through 13), plus empty, timestamp-only
+or one-byte U8 payloads. It checks the exact handler call count and state, and
+that errors leave the output untouched. It does not model other register shapes,
+multiple registers, callback behavior, or arbitrary payload lengths. The host
+test `cargo test --locked --offline -p harp-device --test dispatch_properties`
+exhausts a representative cross-product including wrong types and lengths,
+checking ignored, muted, short-buffer and decoded error/success replies.
