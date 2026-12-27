@@ -35,6 +35,8 @@ Add [timestamp and configuration handlers](crates/harp-device/src/timing.rs) and
 
 The [fixture](crates/harp-fixture/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32. The [Pico firmware](boards/pico/src/main.rs) runs it over RTIC and USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. The fixture accepts an external clock on UART1 GP5. It has no nonvolatile storage or physical pulse output. Hardware qualification is pending.
 
+The transport returns to Standby on USB suspend, deconfiguration, or DTR drop. The RP HAL can retain an IN packet or endpoint data toggle across a close or reconfiguration. Reconnect and reset qualification on physical USB remains open.
+
 Download the `harp-pico-rp2040` artifact from the Rust workflow for the selected commit or build from the repository root. On Ubuntu install `libudev-dev` and `pkg-config` for the converter.
 
 ```sh
