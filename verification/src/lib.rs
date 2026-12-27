@@ -143,7 +143,8 @@ mod dispatch_proof {
         let initial = state.value;
         let ignored = port != 255 || error || kind == MessageKind::Event;
         let valid = !ignored && address == 42 && typed;
-        let reads = valid && kind == MessageKind::Read && readable && payload_len == 0;
+        let read_shape = payload_len == 0 || data[0] == 0;
+        let reads = valid && kind == MessageKind::Read && readable && read_shape;
         let writes = valid && kind == MessageKind::Write && writable && payload_len == 1;
         let needed = if reads || writes { 13 } else { 12 };
         let ready = muted || capacity >= needed;

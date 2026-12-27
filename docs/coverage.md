@@ -31,3 +31,7 @@ Baseline: protocol `deef545ebda9ee9eddcfc15d100a410a2f8a3928`; Toolkit `305c3452
 | forbidden_read_timestamp_only | Same rejection, provisional compatibility input | Decode timestamp-only error for inspection. Do not infer permission to emit it. |
 | signed_array | Event source 44, S16 array under Payload | Decode 1, 0, 2 at second 10872, tick 23156. |
 | max_u8 | Synthetic U8 event with Length 255 | Consume exactly 257 bytes and expose 251 zeros. |
+
+## Generated client read requests
+
+Toolkit 0.6.2 uses Bonsai.Harp 3.6.1 `FromPayload(MessageType.Read, default)` in the timestamp write check and the WhoAmI benchmark. These reads carry a zero placeholder matching the register width. The ordinary read helpers send an empty typed payload. The candidate [request and error rules](https://github.com/harp-tech/protocol/blob/deef545/Device.md#error-handling) describe length errors for writes and do not specify empty-only reads. We accept both observed encodings for readable registers with matching types. Rejecting nonzero or incorrectly sized padding is a local interoperability policy. Neither read encoding invokes a write handler.
