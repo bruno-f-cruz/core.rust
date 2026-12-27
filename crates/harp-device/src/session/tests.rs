@@ -32,7 +32,9 @@ fn reply(response: Response<'_>) -> Frame<'_> {
 #[test]
 fn active_request_matches_the_wire_fixture_and_standby_discards_events() {
     let request_bytes = [0x02, 0x05, 0x0a, 0xff, 0x01, 0xe5, 0xf6];
-    let reply_bytes = [0x02, 0x0b, 0x0a, 0xff, 0x11, 0x0e, 0, 0, 0, 1, 0, 0xe5, 0x1b];
+    let reply_bytes = [
+        0x02, 0x0b, 0x0a, 0xff, 0x11, 0x0e, 0, 0, 0, 1, 0, 0xe5, 0x1b,
+    ];
     let mut session = Session::new(&[]).unwrap();
     let mut output = [0xa5; 16];
     let (active, _) = decode_prefix(&request_bytes).unwrap();
@@ -229,11 +231,31 @@ fn heartbeat_errors_filters_and_disconnect_preserve_session_contract() {
     assert_eq!(reply(outcome.response).payload.as_bytes(), &[1, 0]);
 
     for invalid in [
-        request(MessageKind::Write, CONTROL_ADDRESS, PayloadType::U8, &[0x1a]),
-        request(MessageKind::Write, CONTROL_ADDRESS, PayloadType::U8, &[0x1b]),
-        request(MessageKind::Write, CONTROL_ADDRESS, PayloadType::U8, &[0, 1]),
+        request(
+            MessageKind::Write,
+            CONTROL_ADDRESS,
+            PayloadType::U8,
+            &[0x1a],
+        ),
+        request(
+            MessageKind::Write,
+            CONTROL_ADDRESS,
+            PayloadType::U8,
+            &[0x1b],
+        ),
+        request(
+            MessageKind::Write,
+            CONTROL_ADDRESS,
+            PayloadType::U8,
+            &[0, 1],
+        ),
         request(MessageKind::Read, CONTROL_ADDRESS, PayloadType::U8, &[0]),
-        request(MessageKind::Write, HEARTBEAT_ADDRESS, PayloadType::U16, &[0, 0]),
+        request(
+            MessageKind::Write,
+            HEARTBEAT_ADDRESS,
+            PayloadType::U16,
+            &[0, 0],
+        ),
         request(MessageKind::Read, HEARTBEAT_ADDRESS, PayloadType::U8, &[]),
     ] {
         let outcome = session
@@ -255,7 +277,12 @@ fn heartbeat_errors_filters_and_disconnect_preserve_session_contract() {
         Ok(None)
     );
 
-    let active = request(MessageKind::Write, CONTROL_ADDRESS, PayloadType::U8, &[0xe5]);
+    let active = request(
+        MessageKind::Write,
+        CONTROL_ADDRESS,
+        PayloadType::U8,
+        &[0xe5],
+    );
     for ignored in [
         Frame { port: 0, ..active },
         Frame {
@@ -288,7 +315,12 @@ fn heartbeat_errors_filters_and_disconnect_preserve_session_contract() {
         .dispatch(heartbeat, &mut (), || TIME, false, &mut output)
         .unwrap();
     assert_eq!(reply(outcome.response).payload.as_bytes(), &[2, 0]);
-    let dump = request(MessageKind::Write, CONTROL_ADDRESS, PayloadType::U8, &[0xed]);
+    let dump = request(
+        MessageKind::Write,
+        CONTROL_ADDRESS,
+        PayloadType::U8,
+        &[0xed],
+    );
     let outcome = session
         .dispatch(dump, &mut (), || TIME, false, &mut output)
         .unwrap();
@@ -326,11 +358,19 @@ fn identity_dump_includes_all_four_v2_registers_and_legacy_mirrors() {
     let registers = identity::registers();
     let mut session = Session::new(&registers).unwrap();
     let mut output = [0; 44];
-    let dump = request(MessageKind::Write, CONTROL_ADDRESS, PayloadType::U8, &[0xed]);
+    let dump = request(
+        MessageKind::Write,
+        CONTROL_ADDRESS,
+        PayloadType::U8,
+        &[0xed],
+    );
     let outcome = session
         .dispatch(dump, &mut state, || TIME, true, &mut output)
         .unwrap();
-    assert_eq!(reply(outcome.response).message_type.kind, MessageKind::Write);
+    assert_eq!(
+        reply(outcome.response).message_type.kind,
+        MessageKind::Write
+    );
 
     for address in [0, 1, 2, 3, 4, 5, 6, 7, 10, 16, 17, 18, 19] {
         let bytes = session

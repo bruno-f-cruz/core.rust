@@ -97,7 +97,9 @@ impl<'a, D> Session<'a, D> {
             return self.dispatch_builtin(request, now, synchronized, muted, output);
         }
 
-        let response = self.dispatcher.dispatch(request, state, now, muted, output)?;
+        let response = self
+            .dispatcher
+            .dispatch(request, state, now, muted, output)?;
         Ok(SessionResponse {
             response,
             events: EventDisposition::Keep,
@@ -151,7 +153,8 @@ impl<'a, D> Session<'a, D> {
             self.dispatch_builtin(request, now, synchronized, false, output)?
                 .response
         } else {
-            self.dispatcher.dispatch(request, state, now, false, output)?
+            self.dispatcher
+                .dispatch(request, state, now, false, output)?
         };
         let Response::Reply(bytes) = response else {
             unreachable!("validated dump read produces a reply");
