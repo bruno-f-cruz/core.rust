@@ -4,7 +4,7 @@
 use crate::identity::{HasIdentity, Identity};
 use crate::session::Session;
 use crate::settings::{self, HasSettings, NoStorage, Settings};
-use crate::timing::{ ClockRegisters, HasClock};
+use crate::timing::{ClockRegisters, HasClock};
 use crate::{Register, Response};
 use harp_protocol::{MAX_FRAME_LEN, MIN_FRAME_LEN, decode_prefix};
 
@@ -15,6 +15,7 @@ pub trait Application: Default + Sized + 'static {
     const IDENTITY: Identity;
     const REGISTERS: &'static [Register<'static, State<Self>>];
 
+    /// Drop pending events on Standby. Disconnect also calls this with false.
     fn mode_changed(&mut self, _active: bool, _now: u64) {}
 
     /// Encode one pending event and return its length.
@@ -139,8 +140,12 @@ impl<A: Application> Device<A> {
     /// Record the last byte of a valid external time code.
     pub fn synchronize(&mut self, now_us: u64, seconds: u32) {
         self.state.clock.synchronize(now_us, seconds);
+        // A late code can briefly move the clock back across a boundary
+        // whose heartbeat has already been emitted.
+        if self.last_sync.is_none() || self.last_second != seconds.wrapping_add(1) {
+            self.last_second = seconds;
+        }
         self.last_sync = Some(now_us);
-        self.last_second = self.state.clock.capture(now_us).seconds;
     }
 
     /// Allow one missing one-second time code before reporting loss of sync.
@@ -219,6 +224,9 @@ impl<A: Application> Device<A> {
     /// Emit at most one event for the latest elapsed second.
     pub fn periodic(&mut self, now_us: u64) -> Option<&[u8]> {
         let second = self.state.clock.capture(now_us).seconds;
+        if self.last_sync.is_some_and(|last| now_us.wrapping_sub(last) < 672) {
+            return None;
+        }
         if second == self.last_second {
             return None;
         }
@@ -230,10 +238,14 @@ impl<A: Application> Device<A> {
     }
 
     pub fn disconnect(&mut self) {
+        self.disconnect_at(self.last_byte);
+    }
+
+    pub fn disconnect_at(&mut self, now_us: u64) {
         self.used = 0;
         let _ = self.session.disconnect();
         self.state.settings.take_action();
-        self.state.app.mode_changed(false, self.last_byte);
+        self.state.app.mode_changed(false, now_us);
     }
 
     /// Execute the returned action only after acknowledgement or a muted reply.
