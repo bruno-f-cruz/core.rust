@@ -150,7 +150,12 @@ fn writes_return_timestamped_errors_without_changing_identity() {
     let mut state = IDENTITY;
     let mut output = [0; 12];
     for (address, element_type, data) in EXPECTED {
-        let frame = request(MessageKind::Write, address, element_type, &[255; 32][..data.len()]);
+        let frame = request(
+            MessageKind::Write,
+            address,
+            element_type,
+            &[255; 32][..data.len()],
+        );
         let bytes = dispatch(&dispatcher, frame, &mut state, &mut output);
         let (reply, used) = decode_prefix(bytes).unwrap();
         assert_eq!(used, bytes.len());
