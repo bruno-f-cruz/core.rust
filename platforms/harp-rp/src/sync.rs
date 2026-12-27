@@ -2,17 +2,18 @@
 
 use core::cell::RefCell;
 
+use embassy_rp::Peri;
+use embassy_rp::Peri;
 #[cfg(not(feature = "rtic"))]
 use embassy_rp::bind_interrupts;
 #[cfg(not(feature = "rtic"))]
 use embassy_rp::interrupt::typelevel::{Handler, UART1_IRQ};
-use embassy_rp::interrupt::{Interrupt, InterruptExt};
 #[cfg(not(feature = "rtic"))]
 use embassy_rp::interrupt::Priority;
+use embassy_rp::interrupt::{Interrupt, InterruptExt};
 use embassy_rp::pac;
 use embassy_rp::peripherals::{PIN_5, UART1};
 use embassy_rp::uart::{Blocking, Config, UartRx};
-use embassy_rp::Peri;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_time::{Duration, Instant, block_for};
 use harp_device::runtime::{Application, Device};
@@ -69,6 +70,11 @@ impl Receiver {
         let mut config = Config::default();
         config.baudrate = BAUD_RATE;
         let rx = UartRx::new_blocking(uart, pin, config);
+        // Keep the input at the UART idle level without a clock attached.
+        pac::PADS_BANK0.gpio(5).modify(|w| {
+            w.set_pue(true);
+            w.set_pde(false);
+        });
 
         let regs = pac::UART1;
         regs.uartcr().write(|_| {});
@@ -88,7 +94,9 @@ impl Receiver {
         regs.uartimsc().write(|w| w.set_rxim(true));
         // SAFETY: SyncIrqs binds UART1_IRQ, and its receive state is ready.
         #[cfg(not(feature = "rtic"))]
-        unsafe { Interrupt::UART1_IRQ.enable() };
+        unsafe {
+            Interrupt::UART1_IRQ.enable()
+        };
         regs.uartcr().write(|w| {
             w.set_uarten(true);
             w.set_rxe(true);

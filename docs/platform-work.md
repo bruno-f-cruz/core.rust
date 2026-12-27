@@ -23,6 +23,8 @@ Implement one firmware runtime in harp-embassy. Host simulation calls the same s
 
 ## RP scheduling qualification
 
+The Pico fixture runs RTIC 2.2 on RP2040 and RP2350 ARM. UART1 receives synchronization at the highest configured priority. The USB IRQ and Embassy timer alarm use the next level. The RTIC software task at the lowest configured level owns the Harp device and USB futures. The portable protocol and device code run unchanged in host tests. The current Hobgoblin build still uses the Embassy application loop.
+
 Begin on a single RP core. Capture UART synchronization, GPIO edges and ADC acquisition timestamps at the peripheral or interrupt. Schedule pulse transitions with timer alarms or PWM. Keep clock mutation and timestamp reads coherent across interrupts and preserve captured timestamps when USB stalls.
 
 - Record the effective NVIC priorities, including interrupts owned by peripheral drivers. Check the RP2040 source masks and RP2350 priority ceilings for every resource shared with timing work.
