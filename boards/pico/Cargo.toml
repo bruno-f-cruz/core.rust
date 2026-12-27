@@ -9,15 +9,16 @@ resolver = "3"
 
 [features]
 default = ["rp2040"]
-rp2040 = ["harp-rp/rp2040", "rtic/thumbv6-backend"]
+rp2040 = ["harp-rp/rp2040", "rtic/thumbv6-backend", "dep:rp2040-boot2"]
 rp2350 = ["harp-rp/rp2350", "rtic/thumbv8main-backend"]
 
 [dependencies]
-harp-rp = { path = "../../platforms/harp-rp", default-features = false, features = ["rtic"] }
+harp-rp = { path = "../../platforms/harp-rp", default-features = false }
 harp-fixture = { path = "../../crates/harp-fixture" }
 cortex-m-rt = "0.7.5"
-embassy-rp = "=0.9.0"
-embassy-time = "=0.5.1"
+rp2040-boot2 = { version = "=0.3.0", optional = true }
+static_cell = "=2.1.1"
+fugit = "0.3"
 panic-halt = "1.0.0"
 rtic = "=2.2.0"
 portable-atomic = { version = "1", features = ["critical-section"] }
