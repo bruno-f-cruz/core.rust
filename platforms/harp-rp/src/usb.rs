@@ -1,6 +1,6 @@
 use harp_device::runtime::{Action, Application};
 use harp_protocol::MAX_FRAME_LEN;
-use usb_device::class_prelude::UsbClass;
+use usb_device::class_prelude::{ControlIn, ControlOut, DescriptorWriter, UsbClass, control};
 use usb_device::prelude::{
     StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid,
 };
@@ -10,6 +10,37 @@ use crate::{DeviceAccess, UsbBus, UsbBusAllocator, sync};
 
 const PACKET_SIZE: usize = 64;
 
+// Drain one queued OUT packet while the control transfer is still pending.
+struct Serial<'a>(CdcAcmClass<'a, UsbBus>);
+
+impl UsbClass<UsbBus> for Serial<'_> {
+    fn get_configuration_descriptors(&self, writer: &mut DescriptorWriter) -> usb_device::Result<()> {
+        self.0.get_configuration_descriptors(writer)
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+
+    fn control_in(&mut self, transfer: ControlIn<UsbBus>) {
+        self.0.control_in(transfer);
+    }
+
+    fn control_out(&mut self, transfer: ControlOut<UsbBus>) {
+        const SET_CONTROL_LINE_STATE: u8 = 0x22;
+        let request = transfer.request();
+        if !self.0.dtr()
+            && request.request_type == control::RequestType::Class
+            && request.recipient == control::Recipient::Interface
+            && request.request == SET_CONTROL_LINE_STATE
+            && request.value & 1 != 0
+        {
+            let _ = self.0.read_packet(&mut [0; PACKET_SIZE]);
+        }
+        self.0.control_out(transfer);
+    }
+}
+
 /// Cooperative Harp CDC transport for a caller-owned USB bus.
 ///
 /// Poll from one task at least every 10 ms while connected. Shorter intervals
@@ -18,7 +49,7 @@ const PACKET_SIZE: usize = 64;
 /// during transmit backpressure.
 pub struct UsbTransport<'a> {
     usb: UsbDevice<'a, UsbBus>,
-    cdc: CdcAcmClass<'a, UsbBus>,
+    cdc: Serial<'a>,
     connected: bool,
     input: [u8; PACKET_SIZE],
     input_start: usize,
@@ -32,7 +63,7 @@ pub struct UsbTransport<'a> {
 
 impl<'a> UsbTransport<'a> {
     pub fn new<A: Application>(bus: &'a UsbBusAllocator<UsbBus>) -> Self {
-        let cdc = CdcAcmClass::new(bus, PACKET_SIZE as u16);
+        let cdc = Serial(CdcAcmClass::new(bus, PACKET_SIZE as u16));
         // Development-only IDs from the original fixture.
         let usb = UsbDeviceBuilder::new(bus, UsbVidPid(0xc0de, 0xcafe))
             .strings(&[StringDescriptors::default().product(A::NAME)])
@@ -63,17 +94,20 @@ impl<'a> UsbTransport<'a> {
     /// An action is ready after the host acknowledges the reply's final
     /// packet, or immediately if the reply was muted.
     pub fn poll<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> Option<Action> {
+        let suspend_pending = suspend_pending();
         let _ = self.usb.poll(&mut [&mut self.cdc]);
         let state = self.usb.state();
-        if state == UsbDeviceState::Suspend {
+        if suspend_pending || state == UsbDeviceState::Suspend {
             // With VBUS forced, cable loss can look like suspend. Clear the
             // Harp session so an externally powered device returns to Standby.
             if self.connected {
                 self.disconnect(device);
             }
+            // An unread OUT packet can defer the HAL's suspend report.
+            let _ = self.cdc.0.read_packet(&mut self.input);
             return None;
         }
-        if state != UsbDeviceState::Configured || !self.cdc.dtr() {
+        if state != UsbDeviceState::Configured || !self.cdc.0.dtr() {
             if self.connected {
                 self.disconnect(device);
                 if state != UsbDeviceState::Configured {
@@ -82,7 +116,7 @@ impl<'a> UsbTransport<'a> {
             }
             // DTR does not disable the endpoints. Drain stale OUT packets
             // while closed so they cannot become commands on the next open.
-            let _ = self.cdc.read_packet(&mut self.input);
+            let _ = self.cdc.0.read_packet(&mut self.input);
             return None;
         }
         self.connected = true;
@@ -94,7 +128,7 @@ impl<'a> UsbTransport<'a> {
         if self.action.is_some() {
             // The RP endpoint is single-buffered. Accepting this probe ZLP
             // proves the host acknowledged the last packet of the reply.
-            return if self.cdc.write_packet(&[]).is_ok() {
+            return if self.cdc.0.write_packet(&[]).is_ok() {
                 self.action.take()
             } else {
                 None
@@ -123,7 +157,7 @@ impl<'a> UsbTransport<'a> {
             if consumed_packet && self.send_event(device) {
                 return None;
             }
-            self.input_end = self.cdc.read_packet(&mut self.input).unwrap_or(0);
+            self.input_end = self.cdc.0.read_packet(&mut self.input).unwrap_or(0);
         }
         while self.input_start < self.input_end {
             let byte = self.input[self.input_start];
@@ -172,7 +206,7 @@ impl<'a> UsbTransport<'a> {
         // If the last data packet was full, output_start reaches output_end
         // while the frame remains pending. The next packet is the required ZLP.
         let end = self.output_end.min(self.output_start + PACKET_SIZE);
-        if let Ok(written) = self.cdc.write_packet(&self.output[self.output_start..end]) {
+        if let Ok(written) = self.cdc.0.write_packet(&self.output[self.output_start..end]) {
             self.output_start += written;
             if self.output_start == self.output_end && written < PACKET_SIZE {
                 self.output_start = 0;
@@ -200,4 +234,13 @@ fn copy_frame(frame: Option<&[u8]>, output: &mut [u8; MAX_FRAME_LEN]) -> usize {
     let bytes = frame.unwrap_or_default();
     output[..bytes.len()].copy_from_slice(bytes);
     bytes.len()
+}
+
+fn suspend_pending() -> bool {
+    // SAFETY: INTS is a read-only snapshot. Read it on the USB owner's task.
+    #[cfg(feature = "rp2040")]
+    let usb = unsafe { &*crate::hal::pac::USBCTRL_REGS::ptr() };
+    #[cfg(feature = "rp2350")]
+    let usb = unsafe { &*crate::hal::pac::USB::ptr() };
+    usb.ints().read().dev_suspend().bit_is_set()
 }

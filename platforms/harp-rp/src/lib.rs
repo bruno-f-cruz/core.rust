@@ -57,7 +57,13 @@ pub fn synchronize_now<A: Application>(device: &mut Device<A>) -> u64 {
 /// Execute a reset action returned by the transport.
 pub fn reset(action: Action) -> ! {
     match action {
+        #[cfg(feature = "rp2040")]
         Action::Reboot => hal::reset(),
+        #[cfg(feature = "rp2350")]
+        Action::Reboot => hal::reboot::reboot(
+            hal::reboot::RebootKind::Normal,
+            hal::reboot::RebootArch::Normal,
+        ),
         #[cfg(feature = "rp2040")]
         Action::Bootloader => hal::rom_data::reset_to_usb_boot(0, 0),
         #[cfg(feature = "rp2350")]
