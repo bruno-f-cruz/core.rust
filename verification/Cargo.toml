@@ -1,0 +1,12 @@
+[package]
+name = "harp-protocol-verification"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+harp-protocol = { path = "../crates/harp-protocol" }
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
