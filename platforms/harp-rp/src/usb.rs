@@ -14,7 +14,10 @@ const PACKET_SIZE: usize = 64;
 struct Serial<'a>(CdcAcmClass<'a, UsbBus>);
 
 impl UsbClass<UsbBus> for Serial<'_> {
-    fn get_configuration_descriptors(&self, writer: &mut DescriptorWriter) -> usb_device::Result<()> {
+    fn get_configuration_descriptors(
+        &self,
+        writer: &mut DescriptorWriter,
+    ) -> usb_device::Result<()> {
         self.0.get_configuration_descriptors(writer)
     }
 
@@ -94,10 +97,9 @@ impl<'a> UsbTransport<'a> {
     /// An action is ready after the host acknowledges the reply's final
     /// packet, or immediately if the reply was muted.
     pub fn poll<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> Option<Action> {
-        let suspend_pending = suspend_pending();
         let _ = self.usb.poll(&mut [&mut self.cdc]);
         let state = self.usb.state();
-        if suspend_pending || state == UsbDeviceState::Suspend {
+        if state == UsbDeviceState::Suspend || suspend_pending() {
             // With VBUS forced, cable loss can look like suspend. Clear the
             // Harp session so an externally powered device returns to Standby.
             if self.connected {
@@ -110,9 +112,9 @@ impl<'a> UsbTransport<'a> {
         if state != UsbDeviceState::Configured || !self.cdc.0.dtr() {
             if self.connected {
                 self.disconnect(device);
-                if state != UsbDeviceState::Configured {
-                    self.cdc.reset();
-                }
+            }
+            if state != UsbDeviceState::Configured {
+                self.cdc.reset();
             }
             // DTR does not disable the endpoints. Drain stale OUT packets
             // while closed so they cannot become commands on the next open.
@@ -206,7 +208,11 @@ impl<'a> UsbTransport<'a> {
         // If the last data packet was full, output_start reaches output_end
         // while the frame remains pending. The next packet is the required ZLP.
         let end = self.output_end.min(self.output_start + PACKET_SIZE);
-        if let Ok(written) = self.cdc.0.write_packet(&self.output[self.output_start..end]) {
+        if let Ok(written) = self
+            .cdc
+            .0
+            .write_packet(&self.output[self.output_start..end])
+        {
             self.output_start += written;
             if self.output_start == self.output_end && written < PACKET_SIZE {
                 self.output_start = 0;
