@@ -30,7 +30,8 @@
 //! The dispatcher operates on traffic received from a controller link.
 //! Events, incoming error frames, and nonlocal ports are ignored. A request
 //! timestamp is accepted as metadata; dispatch runs synchronously on receipt.
-//! Reads require a typed empty payload. Error replies have an empty payload
+//! Reads accept an empty typed payload or a register-sized zero placeholder
+//! from generated clients. Error replies have an empty payload
 //! and retain the request's base payload type when available.
 //!
 //! The caller supplies the reply mute setting at dispatch entry. Common
@@ -141,7 +142,12 @@ impl<'a, D> Register<'a, D> {
     fn accepts(&self, request: &Frame<'_>) -> bool {
         request.payload.element_type() == Some(self.element_type)
             && match request.message_type.kind {
-                MessageKind::Read => self.readable && request.payload.is_empty(),
+                MessageKind::Read => {
+                    let payload = request.payload;
+                    let padded = payload.len() == self.count
+                        && payload.as_bytes().iter().all(|&byte| byte == 0);
+                    self.readable && (payload.is_empty() || padded)
+                }
                 MessageKind::Write => self.writable && request.payload.len() == self.count,
                 MessageKind::Event => false,
             }
