@@ -72,3 +72,84 @@ mod proofs {
         assert!(micros <= u64::from(u32::MAX) * 1_000_000 + u64::from(u16::MAX) * 32);
     }
 }
+
+#[cfg(kani)]
+mod dispatch_proof {
+    use harp_device::{Applied, Dispatcher, Handlers, Register};
+    use harp_protocol::{Frame, MessageKind, MessageType, Payload, PayloadType, Timestamp};
+
+    struct State {
+        value: u8,
+        calls: u8,
+    }
+
+    fn write(state: &mut State, value: u8) -> Applied<u8> {
+        state.calls += 1;
+        state.value = value;
+        value.into()
+    }
+
+    const NOW: Timestamp = Timestamp {
+        seconds: 0,
+        ticks: 0,
+    };
+
+    #[kani::proof]
+    #[kani::unwind(18)]
+    fn dispatch_rejects_invalid_requests_and_invokes_once() {
+        let handlers = Handlers::new(None, Some(write));
+        let registers = [Register::new(42, &handlers)];
+        let dispatcher = Dispatcher::new(&registers).unwrap();
+        let address: u8 = kani::any();
+        let port: u8 = kani::any();
+        let error: bool = kani::any();
+        let kind = match kani::any::<u8>() % 3 {
+            0 => MessageKind::Read,
+            1 => MessageKind::Write,
+            _ => MessageKind::Event,
+        };
+        let typed: bool = kani::any();
+        let payload_len = usize::from(kani::any::<bool>());
+        let data = [kani::any::<u8>()];
+        let payload = if typed {
+            Payload::new(Some(PayloadType::U8), &data[..payload_len]).unwrap()
+        } else {
+            Payload::new(None, &[]).unwrap()
+        };
+        let request = Frame {
+            message_type: MessageType { kind, error },
+            address,
+            port,
+            timestamp: (!typed).then_some(NOW),
+            payload,
+        };
+        let muted: bool = kani::any();
+        let capacity: usize = kani::any();
+        kani::assume(capacity <= 13);
+        let mut output = [0xa5; 13];
+        let mut state = State {
+            value: kani::any(),
+            calls: 0,
+        };
+        let initial = state.value;
+        let accepted = port == 255
+            && !error
+            && kind == MessageKind::Write
+            && address == 42
+            && typed
+            && payload_len == 1;
+        let executes = accepted && (muted || capacity >= 13);
+        let result = dispatcher.dispatch(
+            request,
+            &mut state,
+            || NOW,
+            muted,
+            &mut output[..capacity],
+        );
+        assert_eq!(state.calls, u8::from(executes));
+        assert_eq!(state.value, if executes { data[0] } else { initial });
+        if result.is_err() {
+            assert_eq!(output, [0xa5; 13]);
+        }
+    }
+}
