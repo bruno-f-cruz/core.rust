@@ -1,0 +1,81 @@
+//! Mapping from a monotonic microsecond counter to Harp time.
+//!
+//! Supply counter readings from the same free-running source. Readings may wrap
+//! at `u64::MAX`; captures must occur less than one full counter cycle after
+//! the reference. Synchronization replaces the mapping, not captured values.
+
+use harp_protocol::Timestamp;
+
+const SECOND_US: u64 = 1_000_000;
+const SYNC_OFFSET_US: u64 = 672;
+
+/// A reference instant and its exact Harp time, before 32 us quantization.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock {
+    reference_us: u64,
+    harp_us: u64,
+}
+
+impl Clock {
+    /// Creates a mapping at a reference counter reading. Returns `None` if the
+    /// fractional microseconds are outside the current second.
+    pub const fn new(reference_us: u64, seconds: u32, micros: u32) -> Option<Self> {
+        if micros >= 1_000_000 {
+            return None;
+        }
+        Some(Self {
+            reference_us,
+            harp_us: seconds as u64 * SECOND_US + micros as u64,
+        })
+    }
+
+    /// Aligns the mapping to reception of the final synchronization byte. The
+    /// encoded second is the preceding second; the next starts 672 us later.
+    pub fn synchronize(&mut self, reference_us: u64, encoded_second: u32) {
+        self.reference_us = reference_us;
+        self.harp_us = (u64::from(encoded_second) + 1) * SECOND_US - SYNC_OFFSET_US;
+    }
+
+    /// Quantizes only at capture, wrapping the wire seconds at `u32::MAX`.
+    pub fn capture(&self, reference_us: u64) -> Timestamp {
+        let elapsed = reference_us.wrapping_sub(self.reference_us);
+        // Split before adding so even a full-width counter cannot overflow.
+        let micros = self.harp_us + elapsed % SECOND_US;
+        let seconds = elapsed / SECOND_US + micros / SECOND_US;
+        Timestamp {
+            seconds: seconds as u32,
+            ticks: ((micros % SECOND_US) / 32) as u16,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parts(time: Timestamp) -> (u32, u16) {
+        (time.seconds, time.ticks)
+    }
+
+    #[test]
+    fn preserves_phase_and_wraps_both_counters() {
+        let clock = Clock::new(u64::MAX - 3, u32::MAX, 999_999).unwrap();
+        assert_eq!(parts(clock.capture(u64::MAX - 3)), (u32::MAX, 31_249));
+        assert_eq!(parts(clock.capture(0)), (0, 0));
+        let clock = Clock::new(10, 5, 31).unwrap();
+        assert_eq!(parts(clock.capture(11)), (5, 1));
+        assert_eq!(parts(clock.capture(3_000_011)), (8, 1));
+        assert!(Clock::new(0, 0, 1_000_000).is_none());
+    }
+
+    #[test]
+    fn sync_aligns_the_next_second_after_672_microseconds() {
+        let mut clock = Clock::new(0, 0, 0).unwrap();
+        clock.synchronize(100, 9);
+        assert_eq!(parts(clock.capture(100)), (9, 31_229));
+        assert_eq!(parts(clock.capture(771)), (9, 31_249));
+        assert_eq!(parts(clock.capture(772)), (10, 0));
+        clock.synchronize(800, u32::MAX);
+        assert_eq!(parts(clock.capture(1472)), (0, 0));
+    }
+}
