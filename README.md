@@ -2,6 +2,8 @@
 
 This workspace is under development. The two portable libraries use stable Rust 2024, require no allocator and forbid unsafe code. `harp-protocol` owns wire encoding and decoding. `harp-device` will own synchronous request handling and device state. Embassy integration and board qualification are planned separately.
 
+See [codec verification](verification/README.md) for the deterministic mutation test, Kani commands and the limits of each proof.
+
 ## Development
 
 Install stable Rust and run these commands from the repository root.
