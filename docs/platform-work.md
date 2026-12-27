@@ -6,14 +6,13 @@ The protocol baseline is deef545. Use the same minimal test device on each board
 
 Build the bounded no_std codec, handwritten register contract from I and synchronous device engine on the host first. Use caller-owned buffers, explicit little-endian encoding and no allocation from peer-supplied lengths. Validate independently authored golden frames, forbidden operations, reply muting, reset and clock behavior. Keep capture time separate from processing time. Fuzz decoding and dispatch and run bounded proofs where practical. Host success does not establish firmware conformance.
 
-## Embassy runtime (R)
+## RP runtime (R)
 
-Implement one firmware runtime in harp-embassy. Host simulation calls the same synchronous engine directly. Do not build a second polling runtime. Generated handlers stay synchronous, bounded and free of executor types. Long actions acknowledge the applied value at start and signal completion separately.
+Use RTIC for scheduling and interrupt ownership, the RP HAL for peripherals, and usb-device with CDC ACM for transport. The portable engine also runs in the host simulator. Generated register handlers stay synchronous and independent of the scheduler.
 
-- Give one task ownership of mutable device state. Use embassy-sync for bounded queues, embassy-time for deadlines and embassy-usb for CDC where supported. Boards supply the executor, hardware clock, critical sections and peripherals. Use the board capture source for Harp timestamps.
-- Reserve reply capacity before invoking an action that needs a reply. Keep pending bytes and offsets across partial writes. Never repeat hardware effects on retry. Define disconnect behavior so stale frames cannot leak into a new connection. Check cancellation safety before racing I/O futures.
-- Capture timestamp and payload together. Interrupt handlers enqueue without waiting. Account for overflow explicitly. Test stalled output, event bursts, heartbeat under load, mute transitions and reconnection with deterministic fakes. Verify handler invocation counts, queue limits and capture times. Measure actual deadlines on hardware.
-- Keep I and R independent. Use a tiny fake handler in R and integrate the I fixture in K. CI checks that neither portable crate pulls in Embassy.
+- Keep interrupt work bounded. Snapshot the clock and payload at acquisition. The transport preserves timestamps and retains bytes across short writes. Clear software queues on disconnect and account for overflow.
+- Preserve command replies before dumps and events. Reset only after reply acknowledgement or deliberate muting. HAL watchdog reset restarts the peripheral state as well as the CPU.
+- Check locked dependency graphs for both RP architectures. SPI, DMA, and GPIO resources belong to the board, so the application can choose suitable priorities and capture methods.
 
 ## Platform stages
 
@@ -23,7 +22,7 @@ Implement one firmware runtime in harp-embassy. Host simulation calls the same s
 
 ## RP scheduling qualification
 
-The Pico fixture runs RTIC 2.2 on RP2040 and RP2350 ARM. UART1 receives synchronization at the highest configured priority. The USB IRQ and Embassy timer alarm use the next level. The RTIC software task at the lowest configured level owns the Harp device and USB futures. The portable protocol and device code run unchanged in host tests. Hobgoblin runs its I/O service at priority 2 and USB work at priority 1. The shared device lock covers command handling and event admission. ADC conversions and output writes run outside it. The current port samples GPIO levels and services software pulses on a soft deadline. IRQ entry latency and elapsed sample periods remain hardware measurements.
+The Pico fixture runs RTIC on RP2040 and RP2350 ARM. UART1 captures sync in its IRQ and a low-priority timer interrupt services USB. Periodic USB polling limits work even if the host leaves a packet unread. Core CI builds the Pico fixture for both RP targets. Downstream firmware builds and hardware qualification belong to the device project.
 
 Begin on a single RP core. Capture UART synchronization, GPIO edges and ADC acquisition timestamps at the peripheral or interrupt. Schedule pulse transitions with timer alarms or PWM. Keep clock mutation and timestamp reads coherent across interrupts and preserve captured timestamps when USB stalls.
 
