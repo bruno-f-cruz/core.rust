@@ -48,8 +48,15 @@ jobs:
         working-directory: boards/pico
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component rustfmt --target thumbv6m-none-eabi
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --target thumbv6m-none-eabi,thumbv8m.main-none-eabihf
+      - run: |
+          cargo +stable generate-lockfile
+          echo BEGINLOCK
+          gzip -c Cargo.lock | base64
+          echo ENDLOCK
       - run: cargo +stable build --locked --release --target thumbv6m-none-eabi
+      - if: always()
+        run: cargo +stable build --locked --release --target thumbv8m.main-none-eabihf --no-default-features --features rp2350
       - run: cargo +stable fmt -- --check
       - if: always()
         run: cargo +stable fmt --manifest-path ../../platforms/harp-rp/Cargo.toml -- --check
