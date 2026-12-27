@@ -70,11 +70,12 @@ impl Receiver {
         }
     }
 
-    /// Process one UART byte and publish a completed clock capture, if any.
-    pub fn on_interrupt(&mut self) {
+    /// Process one UART byte. Returns true when a complete clock capture is
+    /// published.
+    pub fn on_interrupt(&mut self) -> bool {
         let received_us = now_us();
         if self.uart.uartfr().read().rxfe().bit_is_set() {
-            return;
+            return false;
         }
 
         // Reading the one-byte holding register clears the RX interrupt.
@@ -87,11 +88,13 @@ impl Receiver {
             // A write to UARTRSR/UARTECR clears the sticky receive errors.
             self.uart.uartrsr().reset();
             self.decoder.reset();
-            return;
+            return false;
         }
-        if let Some(seconds) = self.decoder.push(byte.data().bits(), received_us) {
-            critical_section::with(|cs| CAPTURE.borrow(cs).set(Some((received_us, seconds))));
-        }
+        let Some(seconds) = self.decoder.push(byte.data().bits(), received_us) else {
+            return false;
+        };
+        critical_section::with(|cs| CAPTURE.borrow(cs).set(Some((received_us, seconds))));
+        true
     }
 }
 
