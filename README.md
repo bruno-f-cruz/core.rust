@@ -10,6 +10,10 @@ The two portable libraries use stable Rust 2024, require no allocator and forbid
 
 Add [timestamp and configuration handlers](crates/harp-device/src/timing.rs) and [settings handlers](crates/harp-device/src/settings.rs) for the remaining common registers. The clock starts a new second at zero ticks on an accepted seconds write. The application supplies any persistent storage and executes deferred reset actions after reply delivery.
 
+## Host verification
+
+[Run Toolkit Verify on Linux or WSL](docs/verify.md#host-simulator) using a virtual serial pair and the same register implementation as the Pico. The desktop adapter also accepts a Windows COM port.
+
 ## RP2040 verification fixture
 
 The [fixture](crates/harp-fixture/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32. The [Pico firmware](boards/pico/src/main.rs) runs it over Embassy USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. It has no nonvolatile storage, external sync input, or physical pulse output. Hardware qualification is pending.
