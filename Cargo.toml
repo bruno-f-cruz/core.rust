@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/harp-protocol", "crates/harp-device"]
+members = ["crates/harp-protocol", "crates/harp-device", "crates/harp-embassy"]
 resolver = "3"
 
 [workspace.package]

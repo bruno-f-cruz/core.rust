@@ -8,7 +8,22 @@ The two portable libraries use stable Rust 2024, require no allocator and forbid
 2. Decode each controller frame with `decode_prefix` and call `Session::dispatch`. Send the returned reply, then drain `next_dump_reply` before processing another request. Resume partial sends from retained bytes to avoid applying a write twice.
 3. Capture events with the [Harp clock](crates/harp-device/src/clock.rs). Check `allows_events()` before enqueueing and before sending. Drop pending events on disconnect or a discard signal. At each Harp second boundary, call `periodic_event` once to select Heartbeat or legacy Alive.
 
-This is a host-tested subset of the device contract. Timestamp registers, clock configuration, reset and persistence, the Embassy runtime and physical board qualification remain open.
+Add [timestamp and configuration handlers](crates/harp-device/src/timing.rs) and [settings handlers](crates/harp-device/src/settings.rs) for the remaining common registers. The clock starts a new second at zero ticks on an accepted seconds write. The application supplies any persistent storage and executes deferred reset actions after reply delivery.
+
+## RP2040 verification fixture
+
+The [fixture](crates/harp-embassy/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32. The [Pico firmware](boards/pico/src/main.rs) runs it over Embassy USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. It has no nonvolatile storage, external sync input, or physical pulse output. Hardware qualification is pending.
+
+Download the `harp-pico-rp2040` artifact from the Rust workflow for the selected commit or build from the repository root.
+
+```sh
+rustup target add thumbv6m-none-eabi
+cargo build --manifest-path boards/pico/Cargo.toml --locked --release --target thumbv6m-none-eabi
+cargo install elf2uf2-rs --version 2.2.0 --locked
+elf2uf2-rs boards/pico/target/thumbv6m-none-eabi/release/harp-pico target/harp-pico.uf2
+```
+
+Follow the [Toolkit Verify procedure](docs/verify.md) with a dedicated original Raspberry Pi Pico. Confirm the image digest before flashing. The RP2350 library check does not qualify this image for Pico 2.
 
 See [codec and dispatch verification](verification/README.md) for the deterministic host tests, Kani commands and the limits of each proof.
 
