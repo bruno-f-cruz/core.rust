@@ -7,7 +7,10 @@
 use harp_protocol::Timestamp;
 
 const SECOND_US: u64 = 1_000_000;
-const SYNC_OFFSET_US: u64 = 672;
+/// The final synchronization byte starts 672 us before the next Harp second.
+/// At 100 kbaud its reception is reported about 90 us later, in the stop bit.
+/// This matches the offset of the C++ Pico core.
+pub(crate) const SYNC_OFFSET_US: u64 = 672 - 90;
 
 /// A reference instant and its exact Harp time, before 32 us quantization.
 #[derive(Debug, Clone, Copy)]
@@ -30,7 +33,7 @@ impl Clock {
     }
 
     /// Aligns the mapping to reception of the final synchronization byte. The
-    /// encoded second is the preceding second; the next starts 672 us later.
+    /// encoded second is the preceding second; the next starts 582 us later.
     pub fn synchronize(&mut self, reference_us: u64, encoded_second: u32) {
         self.reference_us = reference_us;
         self.harp_us = (u64::from(encoded_second) + 1) * SECOND_US - SYNC_OFFSET_US;
@@ -82,14 +85,14 @@ mod tests {
     }
 
     #[test]
-    fn sync_aligns_the_next_second_after_672_microseconds() {
+    fn sync_aligns_the_next_second_after_582_microseconds() {
         let mut clock = Clock::new(0, 0, 0).unwrap();
         clock.synchronize(100, 9);
-        assert_eq!(parts(clock.capture(100)), (9, 31_229));
-        assert_eq!(parts(clock.capture(771)), (9, 31_249));
-        assert_eq!(parts(clock.capture(772)), (10, 0));
+        assert_eq!(parts(clock.capture(100)), (9, 31_231));
+        assert_eq!(parts(clock.capture(681)), (9, 31_249));
+        assert_eq!(parts(clock.capture(682)), (10, 0));
         clock.synchronize(800, u32::MAX);
-        assert_eq!(parts(clock.capture(1472)), (0, 0));
+        assert_eq!(parts(clock.capture(1382)), (0, 0));
     }
 
     #[test]
@@ -113,8 +116,8 @@ mod tests {
         let mut clock = Clock::new(0, 9, 0).unwrap();
         assert_eq!(clock.next_second(1_000_001), (11, 2_000_000));
         clock.synchronize(1_000_001, 9);
-        assert_eq!(clock.next_second(1_000_001), (10, 1_000_673));
-        assert_eq!(clock.next_second(1_000_672), (10, 1_000_673));
-        assert_eq!(clock.next_second(1_000_673), (11, 2_000_673));
+        assert_eq!(clock.next_second(1_000_001), (10, 1_000_583));
+        assert_eq!(clock.next_second(1_000_582), (10, 1_000_583));
+        assert_eq!(clock.next_second(1_000_583), (11, 2_000_583));
     }
 }
