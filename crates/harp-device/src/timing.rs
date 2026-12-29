@@ -10,9 +10,24 @@ use harp_protocol::Timestamp;
 use crate::clock::Clock;
 use crate::{Applied, Handlers, Register};
 
+const CLK_REP: u8 = 1 << 0;
+const CLK_GEN: u8 = 1 << 1;
+const REP_ABLE: u8 = 1 << 3;
+const GEN_ABLE: u8 = 1 << 4;
 const CLK_UNLOCK: u8 = 1 << 6;
 const CLK_LOCK: u8 = 1 << 7;
 const LOCK_MASK: u8 = CLK_UNLOCK | CLK_LOCK;
+
+/// What a device with a clock output sends on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockRole {
+    /// Send nothing.
+    Off,
+    /// Send the device's Harp time while it follows an external clock.
+    Repeat,
+    /// Send the device's own Harp time and ignore the external clock.
+    Generate,
+}
 
 /// State shared by the timestamp registers and application time captures.
 ///
@@ -23,6 +38,7 @@ const LOCK_MASK: u8 = CLK_UNLOCK | CLK_LOCK;
 pub struct ClockRegisters {
     clock: Clock,
     locked: bool,
+    role: Option<ClockRole>,
 }
 
 impl ClockRegisters {
@@ -31,7 +47,19 @@ impl ClockRegisters {
         Self {
             clock: Clock::new(counter_us, 0, 0).unwrap(),
             locked: false,
+            role: None,
         }
+    }
+
+    /// Declares a clock output and its starting role. Without this call the
+    /// configuration register reports no capability and ignores role writes.
+    pub const fn enable_output(&mut self, role: ClockRole) {
+        self.role = Some(role);
+    }
+
+    /// The current role, or `None` for a device without a clock output.
+    pub const fn role(&self) -> Option<ClockRole> {
+        self.role
     }
 
     /// Captures the Harp timestamp at this counter reading.
@@ -44,9 +72,12 @@ impl ClockRegisters {
     }
 
     /// Aligns the next Harp second 582 µs after receipt of the final
-    /// synchronization byte. The lock applies to controller writes only.
+    /// synchronization byte. The lock applies to controller writes only. A
+    /// clock generator ignores external time codes.
     pub fn synchronize(&mut self, counter_us: u64, encoded_second: u32) {
-        self.clock.synchronize(counter_us, encoded_second);
+        if self.role != Some(ClockRole::Generate) {
+            self.clock.synchronize(counter_us, encoded_second);
+        }
     }
 
     /// Whether controller writes to timestamp seconds are disabled.
@@ -62,10 +93,30 @@ impl ClockRegisters {
     }
 
     fn config(&self) -> u8 {
-        if self.locked { CLK_LOCK } else { CLK_UNLOCK }
+        let lock = if self.locked { CLK_LOCK } else { CLK_UNLOCK };
+        let output = match self.role {
+            None => 0,
+            Some(ClockRole::Off) => REP_ABLE | GEN_ABLE,
+            Some(ClockRole::Repeat) => REP_ABLE | GEN_ABLE | CLK_REP,
+            Some(ClockRole::Generate) => REP_ABLE | GEN_ABLE | CLK_GEN,
+        };
+        lock | output
     }
 
     fn write_config(&mut self, requested: u8) -> u8 {
+        if let Some(role) = &mut self.role {
+            match requested & (CLK_REP | CLK_GEN) {
+                0 => *role = ClockRole::Off,
+                CLK_REP => {
+                    *role = ClockRole::Repeat;
+                    // The protocol couples repeating to timestamp writes. An
+                    // explicit lock in the same request still wins below.
+                    self.locked = false;
+                }
+                CLK_GEN => *role = ClockRole::Generate,
+                _ => {}
+            }
+        }
         match requested & LOCK_MASK {
             CLK_LOCK => self.locked = true,
             CLK_UNLOCK => self.locked = false,
@@ -88,8 +139,12 @@ pub const REGISTER_COUNT: usize = 3;
 ///
 /// An accepted seconds write starts the requested second at zero ticks. A
 /// locked write replies with the current seconds. Configuration reports the
-/// applied lock state and zero routing and capability bits. Writing both lock
-/// bits or neither preserves the lock state.
+/// applied lock state. Writing both lock bits or neither preserves the lock.
+///
+/// Role and capability bits are zero until [`ClockRegisters::enable_output`].
+/// After it, writing `CLK_REP` or `CLK_GEN` selects that role, neither turns
+/// the output off and both preserve the role. `CLK_REP` also unlocks seconds
+/// writes unless the same request sets `CLK_LOCK`.
 pub const fn registers<'a, D: HasClock>() -> [Register<'a, D>; REGISTER_COUNT] {
     [
         Register::new(

@@ -146,3 +146,39 @@ fn synchronization_works_while_controller_writes_are_locked() {
     assert_eq!(clock.capture(u64::MAX), at(u32::MAX, 31_249));
     assert_eq!(clock.capture(0), at(0, 0));
 }
+
+#[test]
+fn clock_output_roles_follow_configuration_writes() {
+    const ABLE: u8 = REP_ABLE | GEN_ABLE;
+    let mut clock = ClockRegisters::new(0);
+    assert_eq!(clock.write_config(CLK_GEN), CLK_UNLOCK);
+    assert_eq!(clock.role(), None);
+
+    clock.enable_output(ClockRole::Off);
+    assert_eq!(clock.config(), ABLE | CLK_UNLOCK);
+    for (requested, applied) in [
+        (CLK_GEN | CLK_LOCK, CLK_GEN | CLK_LOCK),
+        // Both role bits preserve the role, and capability bits are read-only.
+        (CLK_GEN | CLK_REP, CLK_GEN | CLK_LOCK),
+        (CLK_GEN | ABLE, CLK_GEN | CLK_LOCK),
+        // Repeating unlocks timestamp writes unless the request locks them.
+        (CLK_REP, CLK_REP | CLK_UNLOCK),
+        (CLK_REP | CLK_LOCK, CLK_REP | CLK_LOCK),
+        (0, CLK_LOCK),
+        (CLK_UNLOCK, CLK_UNLOCK),
+    ] {
+        assert_eq!(clock.write_config(requested), applied | ABLE);
+        assert_eq!(clock.config(), applied | ABLE);
+    }
+}
+
+#[test]
+fn only_a_generator_ignores_external_time_codes() {
+    for role in [ClockRole::Off, ClockRole::Repeat, ClockRole::Generate] {
+        let mut clock = ClockRegisters::new(0);
+        clock.enable_output(role);
+        clock.synchronize(0, 41);
+        let expected = if role == ClockRole::Generate { 0 } else { 42 };
+        assert_eq!(clock.capture(582).seconds, expected);
+    }
+}
