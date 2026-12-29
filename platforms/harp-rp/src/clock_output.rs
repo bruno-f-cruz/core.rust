@@ -153,7 +153,7 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
     }
 }
 
-fn schedule(alarm: &mut impl Alarm, at_us: u64) {
+pub(crate) fn schedule(alarm: &mut impl Alarm, at_us: u64) {
     // Wake-ups are at most 10 ms ahead, within the alarm's range.
     let _ = alarm.schedule_at(Instant::from_ticks(at_us));
 }

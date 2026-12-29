@@ -58,6 +58,7 @@ pub mod runtime;
 pub mod session;
 pub mod settings;
 pub mod sync;
+pub mod time_code;
 pub mod timing;
 
 const REPLY_HEADER_AND_CHECKSUM: usize = MIN_FRAME_LEN + 6;
