@@ -36,6 +36,7 @@ const EXPECTED: [(u8, PayloadType, &[u8]); REGISTER_COUNT] = [
     (5, PayloadType::U8, &[1]),
     (6, PayloadType::U8, &[4]),
     (7, PayloadType::U8, &[5]),
+    (15, PayloadType::U8, &[0]),
     (
         16,
         PayloadType::U8,

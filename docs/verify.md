@@ -6,7 +6,7 @@ Use the existing [Verify command](https://github.com/harp-tech/toolkit/blob/305c
 
 Record one row per requirement with protocol SHA and section, normative strength, applicable board or fixture, Verify suite and test, required options, expected result, gaps and evidence. Start with core registers, round trips, device interface and clock tests. Review against the actual pinned tool build.
 
-Toolkit 305c345 references protocol 11b584b in ProtocolReference.cs. The candidate firmware baseline deef545 includes later access changes. Check DeviceInterfaceSuite and its generated register map against write-only and event-only registers. If an unreadable register appears with GetPayload, Verify attempts a read and treats the expected error reply as a test error. Also check address 15. Toolkit expects a successful zero TimestampOffset read in prerelease tests while deef545 reserves the address and permits omission. Classify mismatches against the pinned specification. Track harness gaps with independent evidence and reviewer sign-off before claiming coverage. Never change compliant firmware to silence an outdated test.
+Toolkit 305c345 references protocol 11b584b in ProtocolReference.cs. The candidate firmware baseline deef545 includes later access changes. Registers are readable by default. In a `draft-02` device.yml, `access: Write` or `access: Event` does not forbid reads, so a rejected read in DeviceInterfaceSuite is a firmware defect. Only a register that declares `read: false` in the later schema rejects reads. Verify also attempts to read those registers and reports the expected error reply as a test error. Address 15 is reserved in deef545, which permits omission. The core implements it as zero because Toolkit's prerelease tests and older controllers read it as TimestampOffset. Classify mismatches against the pinned specification. Track harness gaps with independent evidence and reviewer sign-off before claiming coverage. Never change compliant firmware to silence an outdated test.
 
 ## Host simulator
 
@@ -39,7 +39,7 @@ Stop the simulator with Ctrl+C. The Linux workflow needs no Windows virtual port
 
 Start with a dedicated Pico RP2040 and a USB data cable. The first run needs no reference clock, custom hardware or generated device interface. Use a minimal USB CDC firmware with the common register set, an in-memory application register and periodic heartbeat. Keep external outputs disconnected. Record the build commit, image digest, board model, USB identity and recovery method. Confirm that the selected board can be overwritten. Flash its matching UF2 through BOOTSEL, then identify the newly enumerated serial port. A library cross-check alone does not produce a flashable image.
 
-The fixture uses an unallocated WhoAmI of zero. Toolkit's `R_WHO_AM_I.CheckWhoAmI` expects a value between 1 and 9998. Record any resulting failure alongside the address 15 mismatch. Keep the identity unallocated until one is assigned.
+The fixture uses an unallocated WhoAmI of zero. Toolkit's `R_WHO_AM_I.CheckWhoAmI` expects a value between 1 and 9998. Record any resulting failure. Keep the identity unallocated until one is assigned.
 
 Use a host that asserts DTR. Test closing the port during a dump and reopening it after a delay. Repeat with a rapid reopen and check for stale replies and writes. The firmware discards partial frames and drains OUT packets while it observes DTR low. A brief DTR transition may go unobserved and an IN packet already queued in hardware may survive a serial close. Power cycle before the qualification run.
 
@@ -53,7 +53,7 @@ New-Item -ItemType Directory -Force -Path target/verify
 dotnet tool run harp.toolkit -- verify --port COM3 --prerelease --report target/verify/rp-first.html
 ```
 
-Record the exit code immediately and preserve the console log and report before cleaning build outputs. Check reported identity, version scope, failed and skipped cases, and the known address 15 mismatch. Triage results before moving on to the second board. This pass leaves metadata parsing, reference alignment and physical pulse tests open.
+Record the exit code immediately and preserve the console log and report before cleaning build outputs. Check reported identity, version scope, and failed and skipped cases. Triage results before moving on to the second board. This pass leaves metadata parsing, reference alignment and physical pulse tests open.
 
 ## Qualify each board
 

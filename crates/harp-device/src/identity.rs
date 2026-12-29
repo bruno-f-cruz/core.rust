@@ -1,6 +1,8 @@
 //! Read-only Harp identity and version registers at addresses 0–7, 16, 17
-//! and 19. The deprecated serial number belongs to the writable register
-//! set because its fixed-value fallback also accepts writes.
+//! and 19, plus the reserved address 15, which always reads zero for older
+//! controllers that expect a timestamp offset. The deprecated serial number
+//! belongs to the writable register set because its fixed-value fallback also
+//! accepts writes.
 //!
 //! Implement [`HasIdentity`] on the state shared by the dispatcher and the
 //! application. Combine these definitions with application registers in
@@ -156,7 +158,7 @@ impl HasIdentity for Identity {
 }
 
 /// The number of register definitions returned by [`registers`].
-pub const REGISTER_COUNT: usize = 11;
+pub const REGISTER_COUNT: usize = 12;
 
 /// Defines the read-only identity registers in ascending address order.
 /// The legacy hardware, core and firmware version bytes mirror `R_VERSION`.
@@ -181,6 +183,10 @@ pub const fn registers<'a, D: HasIdentity>() -> [Register<'a, D>; REGISTER_COUNT
         read_identity!(5, version.protocol.minor),
         read_identity!(6, version.firmware.major),
         read_identity!(7, version.firmware.minor),
+        Register::new(
+            15,
+            const { &Handlers::new(Some(|_: &mut D| 0u8.into()), None) },
+        ),
         read_identity!(16, uid),
         read_identity!(17, tag),
         read_identity!(19, version.to_bytes()),
