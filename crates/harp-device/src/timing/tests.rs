@@ -139,10 +139,10 @@ fn clock_configuration_controls_seconds_writes_without_routing() {
 fn synchronization_works_while_controller_writes_are_locked() {
     let mut clock = ClockRegisters::new(0);
     clock.write_config(CLK_LOCK);
-    let received_at = u64::MAX - 671;
+    let received_at = u64::MAX - 581;
     clock.synchronize(received_at, u32::MAX);
     assert!(clock.is_locked());
-    assert_eq!(clock.capture(received_at), at(u32::MAX, 31_229));
+    assert_eq!(clock.capture(received_at), at(u32::MAX, 31_231));
     assert_eq!(clock.capture(u64::MAX), at(u32::MAX, 31_249));
     assert_eq!(clock.capture(0), at(0, 0));
 }
