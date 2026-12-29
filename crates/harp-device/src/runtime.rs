@@ -1,6 +1,7 @@
 //! Bounded serial device driver shared by host and firmware transports.
 //! Finish each reply and drain dumps before sending application events.
 
+use crate::clock::SYNC_OFFSET_US;
 use crate::identity::{HasIdentity, Identity};
 use crate::messages::{Messages, SendError};
 use crate::session::Session;
@@ -349,7 +350,7 @@ impl<A: Application, const N: usize> Device<A, N> {
         let second = self.state.clock.capture(now_us).seconds;
         if self
             .last_sync
-            .is_some_and(|last| now_us.wrapping_sub(last) < 672)
+            .is_some_and(|last| now_us.wrapping_sub(last) < SYNC_OFFSET_US)
         {
             return None;
         }
