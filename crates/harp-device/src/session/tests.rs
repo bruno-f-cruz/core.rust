@@ -372,7 +372,7 @@ fn identity_dump_includes_all_four_v2_registers_and_legacy_mirrors() {
         MessageKind::Write
     );
 
-    for address in [0, 1, 2, 3, 4, 5, 6, 7, 10, 16, 17, 18, 19] {
+    for address in [0, 1, 2, 3, 4, 5, 6, 7, 10, 15, 16, 17, 18, 19] {
         let bytes = session
             .next_dump_reply(&mut state, || TIME, true, &mut output)
             .unwrap()
@@ -383,6 +383,7 @@ fn identity_dump_includes_all_four_v2_registers_and_legacy_mirrors() {
         assert!(!frame.message_type.error);
         let payload = frame.payload.as_bytes();
         match address {
+            15 => assert_eq!(payload, &[0]),
             16 => assert_eq!(payload, &[0; 16]),
             17 => assert_eq!(payload, &[0; 8]),
             18 => assert_eq!(payload, &[3, 0]),
