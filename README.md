@@ -4,7 +4,7 @@ The two portable libraries use stable Rust 2024, require no allocator and forbid
 
 ## Building a device
 
-Implement [Application](crates/harp-device/src/runtime.rs) and define the register table with `device_registers!`. The [RP platform](platforms/harp-rp/src/lib.rs) supplies the USB driver and optional UART1 receiver. The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) demonstrates what generated bindings could look like. Its bindings are hand-written for API evaluation.
+Implement [Application](crates/harp-device/src/runtime.rs) and define the register table with `device_registers!`. The [RP platform](platforms/harp-rp/src/lib.rs) supplies the USB driver, an optional UART1 clock receiver and an optional clock output. The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) demonstrates what generated bindings could look like. Its bindings are hand-written for API evaluation.
 
 ```rust
 device.service(now_us, |app, events| {
@@ -18,6 +18,29 @@ The example assumes the device-specific publisher trait is in scope. The core ca
 `after` specifies the earliest transmission time in monotonic microseconds relative to the service call. It preserves the original Harp timestamp across synchronization and controller time changes. Use `Interval` for periodic acquisition, with one sample per poll and missed ticks coalesced. Neither API guarantees delivery latency under backpressure.
 
 The RP UART1 interrupt timestamps each received byte at higher priority than USB. The runtime snapshots the latest complete time code and monotonic counter in one critical section. It applies the mapping before timestamping the next operation. Calls to hardware and USB run outside that critical section. A coherent snapshot prevents torn reads. Corrections and explicit clock writes can still move Harp time backward. Physical alignment and latency require hardware measurements.
+
+### Generating or repeating the Harp clock
+
+A device has no clock output unless it constructs [ClockOutput](platforms/harp-rp/src/clock_output.rs). It sends from a PIO state machine, so any of GPIO0 to GPIO31 works. It also needs one timer alarm.
+
+```rust
+let (mut pio, sm0, _, _, _) = p.PIO0.split(&mut p.RESETS);
+let clock_output = ClockOutput::new(
+    &mut device,
+    ClockRole::Off, // or Generate or Repeat at power-up
+    &mut pio,
+    sm0,
+    pins.gpio8,
+    timer.alarm_1().unwrap(),
+    clocks.system_clock.freq(),
+);
+```
+
+Call `clock_output.on_interrupt()` from the alarm's interrupt, at higher priority than the task that owns the device. The [Pico fixture](boards/pico/src/main.rs) shows the complete wiring with its `clock-output` feature, which generates the clock on GP8.
+
+The controller selects the role through `R_CLOCK_CONFIG`. `CLK_GEN` sends the device's own time, ignores the clock input and always reports synchronized. `CLK_REP` sends the device's time while it follows the clock input and stops when that input is lost. It regenerates each frame rather than copying the input signal. Writing neither bit turns the output off, including a write that only changes the lock.
+
+The pin carries 3.3 V logic levels. Add the driver or isolator that your clock connector needs. `SyncReceiver` accepts any UART1 RX pin, such as GPIO5 or GPIO9.
 
 ### Using a custom transport
 
