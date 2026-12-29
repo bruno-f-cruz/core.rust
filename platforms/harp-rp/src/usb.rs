@@ -97,6 +97,9 @@ impl<'a> UsbTransport<'a> {
     /// An action is ready after the host acknowledges the reply's final
     /// packet, or immediately if the reply was muted.
     pub fn poll<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> Option<Action> {
+        // Follow the clock input and supply the outputs' next frames even when
+        // no host is connected or reading.
+        device.with(|device| sync::snapshot(device));
         let _ = self.usb.poll(&mut [&mut self.cdc]);
         let state = self.usb.state();
         if state == UsbDeviceState::Suspend || suspend_pending() {
