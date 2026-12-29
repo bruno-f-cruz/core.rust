@@ -144,5 +144,6 @@ pub(crate) fn snapshot<A: Application>(device: &mut Device<A>) -> u64 {
         device.synchronize(received_us, seconds);
     }
     crate::clock_output::publish(device, now);
+    crate::time_code::publish(device, now);
     now
 }

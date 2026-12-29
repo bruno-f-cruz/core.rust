@@ -5,7 +5,7 @@
 use harp_device::identity::{Identity, SemanticVersion, Version};
 pub use harp_device::runtime::Action;
 use harp_device::runtime::{Application, State};
-use harp_device::{Handlers, Register, device_registers};
+use harp_device::{Applied, Handlers, Register, device_registers};
 
 #[derive(Default)]
 pub struct Scratch(u16);
@@ -17,6 +17,16 @@ static SCRATCH: Handlers<State<Scratch>, u16> = Handlers::new(
     Some(|state, value| {
         state.app.0 = value;
         value.into()
+    }),
+);
+
+/// Harp Time Code baud rate. Zero turns the output off, and is the only value
+/// reported by a build without the output.
+static TIME_CODE_BAUD: Handlers<State<Scratch>, u32> = Handlers::new(
+    Some(|state| state.time_code_baud_rate().into()),
+    Some(|state, rate| match state.set_time_code_baud_rate(rate) {
+        Ok(()) => rate.into(),
+        Err(_) => Applied::error(),
     }),
 );
 
@@ -33,8 +43,10 @@ impl Application for Scratch {
             *b"RST",
         ),
     );
-    const REGISTERS: &'static [Register<'static, State<Self>>] =
-        &device_registers![Register::new(32, &SCRATCH)];
+    const REGISTERS: &'static [Register<'static, State<Self>>] = &device_registers![
+        Register::new(32, &SCRATCH),
+        Register::new(33, &TIME_CODE_BAUD),
+    ];
 }
 
 #[cfg(test)]

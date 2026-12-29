@@ -57,8 +57,8 @@ jobs:
       - run: cargo +stable build --locked --release --target thumbv6m-none-eabi
       - run: cargo +stable build --locked --release --target thumbv8m.main-none-eabihf --no-default-features --features rp2350
       # A separate target directory keeps the default image packaged below.
-      - run: cargo +stable build --locked --release --target thumbv6m-none-eabi --features clock-output --target-dir target/clock-output
-      - run: cargo +stable build --locked --release --target thumbv8m.main-none-eabihf --no-default-features --features rp2350,clock-output --target-dir target/clock-output
+      - run: cargo +stable build --locked --release --target thumbv6m-none-eabi --features clock-output,time-code --target-dir target/outputs
+      - run: cargo +stable build --locked --release --target thumbv8m.main-none-eabihf --no-default-features --features rp2350,clock-output,time-code --target-dir target/outputs
       - if: always()
         run: cargo +stable fmt -- --check
       - if: always()

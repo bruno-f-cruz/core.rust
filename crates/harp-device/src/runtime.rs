@@ -7,6 +7,7 @@ use crate::messages::{Messages, SendError};
 use crate::session::Session;
 use crate::settings::{self, HasSettings, NoStorage, Settings};
 use crate::sync::{self, ClockFrame};
+use crate::time_code::{self, TimeCode, UnsupportedBaudRate};
 use crate::timing::{ClockRegisters, ClockRole, HasClock};
 use crate::{Register, Response};
 use harp_protocol::{Error, MAX_FRAME_LEN, MIN_FRAME_LEN, Timestamp, decode_prefix};
@@ -111,7 +112,30 @@ pub struct State<A> {
     clock: ClockRegisters,
     counter: u64,
     settings: Settings,
+    time_code_baud: Option<u32>,
     pub app: A,
+}
+
+impl<A> State<A> {
+    /// The Harp Time Code baud rate, or zero while the output is off or absent.
+    pub fn time_code_baud_rate(&self) -> u32 {
+        self.time_code_baud.unwrap_or(0)
+    }
+
+    /// Change the Harp Time Code baud rate from the next packet, or turn the
+    /// output off with zero. A packet already being sent finishes unchanged.
+    ///
+    /// Call this from a device-specific register handler. An error leaves the
+    /// rate as it was. See [`time_code`] for an example.
+    pub fn set_time_code_baud_rate(&mut self, rate: u32) -> Result<(), UnsupportedBaudRate> {
+        match &mut self.time_code_baud {
+            Some(active) if rate == 0 || time_code::BAUD_RATES.contains(&rate) => {
+                *active = rate;
+                Ok(())
+            }
+            _ => Err(UnsupportedBaudRate),
+        }
+    }
 }
 
 impl<A> HasClock for State<A> {
@@ -212,6 +236,7 @@ impl<A: Application, const N: usize> Device<A, N> {
                 clock: ClockRegisters::new(now_us),
                 counter: now_us,
                 settings: Settings::fixed(name, 0),
+                time_code_baud: None,
                 app: A::default(),
             },
             session: Session::new(A::REGISTERS).expect("valid device register table"),
@@ -252,6 +277,33 @@ impl<A: Application, const N: usize> Device<A, N> {
         Some(ClockFrame {
             start_us: deadline_us.wrapping_sub(sync::FRAME_LEAD_US),
             bytes: sync::encode(second.wrapping_sub(1)),
+        })
+    }
+
+    /// Declare a Harp Time Code output at the default baud rate. Call this only
+    /// when the platform sends the packets returned by [`Self::next_time_code`].
+    pub fn enable_time_code(&mut self) {
+        self.state.time_code_baud = Some(time_code::DEFAULT_BAUD_RATE);
+    }
+
+    /// Set the starting rate of a declared Harp Time Code output, or zero to
+    /// start with it off. See [`State::set_time_code_baud_rate`].
+    pub fn set_time_code_baud_rate(&mut self, rate: u32) -> Result<(), UnsupportedBaudRate> {
+        self.state.set_time_code_baud_rate(rate)
+    }
+
+    /// Return the Harp Time Code packet for the first second after `now_us`,
+    /// or `None` while the output is off or absent.
+    ///
+    /// Synchronization, timestamp writes and rate changes can replace the
+    /// packet, so query it again after each of them.
+    pub fn next_time_code(&self, now_us: u64) -> Option<TimeCode> {
+        let baud_rate = self.state.time_code_baud.filter(|&rate| rate != 0)?;
+        let (second, start_us) = self.next_second(now_us);
+        Some(TimeCode {
+            start_us,
+            second,
+            baud_rate,
         })
     }
 

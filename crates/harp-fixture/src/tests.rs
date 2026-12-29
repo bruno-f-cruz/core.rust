@@ -1,4 +1,5 @@
 use super::*;
+use harp_device::time_code::{BAUD_RATES, PACKET_BITS, TimeCode};
 use harp_device::timing::ClockRole;
 use harp_protocol::{MessageKind, decode_prefix};
 
@@ -251,4 +252,146 @@ fn clock_frames_wrap_with_the_counter_and_harp_second() {
         (1_000_000 - 1_172, u32::MAX)
     );
     assert_eq!(clock_frame(&device, 998_828), (2_000_000 - 1_172, 0));
+}
+
+fn time_code(device: &Device, now_us: u64) -> (u64, u32, u32) {
+    let code = device.next_time_code(now_us).unwrap();
+    (code.start_us, code.second, code.baud_rate)
+}
+
+/// Write the fixture's baud rate register. Returns the reply value, or `None`
+/// for an error reply.
+fn write_baud(device: &mut Device, rate: u32, now_us: u64) -> Option<u32> {
+    let mut request = [2, 8, 33, 255, 4, 0, 0, 0, 0, 0];
+    request[5..9].copy_from_slice(&rate.to_le_bytes());
+    request[9] = request.iter().fold(0, |sum: u8, &b| sum.wrapping_add(b));
+    baud_reply(exchange(device, &request, now_us))
+}
+
+fn read_baud(device: &mut Device, now_us: u64) -> u32 {
+    baud_reply(exchange(device, &[1, 4, 33, 255, 4, 41], now_us)).unwrap()
+}
+
+fn baud_reply(reply: &[u8]) -> Option<u32> {
+    let (frame, _) = decode_prefix(reply).unwrap();
+    assert_eq!(frame.address, 33);
+    let value = frame.payload.as_bytes().try_into().ok();
+    assert_eq!(frame.message_type.error, value.is_none());
+    value.map(u32::from_le_bytes)
+}
+
+#[test]
+fn devices_send_no_time_code_by_default() {
+    let mut device = Device::new(0);
+    assert!(device.next_time_code(0).is_none());
+    assert_eq!(read_baud(&mut device, 0), 0);
+    assert_eq!(write_baud(&mut device, 1_000, 0), None);
+    assert!(device.next_time_code(0).is_none());
+}
+
+#[test]
+fn time_code_bits_are_four_contiguous_8n1_bytes() {
+    let mut device = Device::new(0);
+    device.enable_time_code();
+    for second in [0, 14, 0x1234_5678, 0xAA55_00FF, u32::MAX] {
+        device.synchronize(0, second.wrapping_sub(1));
+        let code = device.next_time_code(0).unwrap();
+        assert_eq!(code.second, second);
+        let bits = code.line_bits();
+        assert_eq!(bits >> PACKET_BITS, 0);
+        for (index, byte) in second.to_le_bytes().into_iter().enumerate() {
+            let character = bits >> (10 * index) & 0x3ff;
+            assert_eq!(character & 1, 0, "start bit");
+            assert_eq!(character >> 1 & 0xff, u64::from(byte));
+            assert_eq!(character >> 9, 1, "stop bit");
+        }
+    }
+}
+
+#[test]
+fn time_code_starts_with_each_second_without_synchronization() {
+    let mut device = Device::new(0);
+    device.enable_time_code();
+    assert_eq!(time_code(&device, 0), (1_000_000, 1, 1_000));
+    assert_eq!(time_code(&device, 999_999), (1_000_000, 1, 1_000));
+    assert_eq!(time_code(&device, 1_000_000), (2_000_000, 2, 1_000));
+    let (start_us, second, _) = time_code(&device, 5_300_000);
+    let timestamp = device.capture(start_us);
+    assert_eq!((timestamp.seconds, timestamp.ticks), (second, 0));
+
+    // The clock output does not change it.
+    device.enable_clock_output(ClockRole::Generate);
+    assert_eq!(time_code(&device, 5_300_000), (start_us, second, 1_000));
+}
+
+#[test]
+fn time_code_wraps_with_the_counter_and_harp_second() {
+    let mut device = Device::new(u64::MAX - 999_999);
+    device.enable_time_code();
+    device.synchronize(u64::MAX - 581, u32::MAX - 1);
+    assert_eq!(time_code(&device, u64::MAX), (0, u32::MAX, 1_000));
+    assert_eq!(time_code(&device, 0), (1_000_000, 0, 1_000));
+}
+
+#[test]
+fn time_code_follows_clock_steps() {
+    let mut device = Device::new(0);
+    device.enable_time_code();
+    device.synchronize(300_000, 41);
+    assert_eq!(time_code(&device, 300_000), (300_582, 42, 1_000));
+
+    // An accepted seconds write restarts the second.
+    let request = [2, 8, 8, 255, 4, 90, 0, 0, 0, 111];
+    exchange(&mut device, &request, 400_000);
+    assert_eq!(time_code(&device, 400_000), (1_400_000, 91, 1_000));
+}
+
+#[test]
+fn every_time_code_rate_leaves_the_line_idle_before_the_next_second() {
+    for baud_rate in BAUD_RATES {
+        let code = TimeCode {
+            start_us: 0,
+            second: 0,
+            baud_rate,
+        };
+        let packet_us = (PACKET_BITS * 1_000_000).div_ceil(baud_rate);
+        assert!((packet_us + 1..500_000).contains(&code.duration_us()));
+    }
+}
+
+#[test]
+fn a_register_handler_changes_the_time_code_rate() {
+    let mut device = Device::new(0);
+    device.enable_time_code();
+    assert_eq!(read_baud(&mut device, 0), 1_000);
+    for rate in [100, 9_600, 10_000] {
+        assert_eq!(write_baud(&mut device, rate, 0), Some(rate));
+        assert_eq!(read_baud(&mut device, 0), rate);
+        assert_eq!(time_code(&device, 0), (1_000_000, 1, rate));
+    }
+    for rate in [1, 99, 10_001, u32::MAX] {
+        assert_eq!(write_baud(&mut device, rate, 0), None);
+        assert_eq!(read_baud(&mut device, 0), 10_000);
+        assert_eq!(time_code(&device, 0), (1_000_000, 1, 10_000));
+    }
+}
+
+#[test]
+fn a_zero_rate_turns_the_time_code_off_until_the_next_second_after_a_new_rate() {
+    let mut device = Device::new(0);
+    device.enable_time_code();
+    assert_eq!(write_baud(&mut device, 0, 100), Some(0));
+    assert_eq!(read_baud(&mut device, 200), 0);
+    assert!(device.next_time_code(200).is_none());
+    assert_eq!(write_baud(&mut device, 5, 300), None);
+    assert_eq!(read_baud(&mut device, 400), 0);
+
+    assert_eq!(write_baud(&mut device, 2_400, 3_400_000), Some(2_400));
+    assert_eq!(time_code(&device, 3_400_000), (4_000_000, 4, 2_400));
+
+    // A device can also start with the output off.
+    let mut device = Device::new(0);
+    device.enable_time_code();
+    device.set_time_code_baud_rate(0).unwrap();
+    assert!(device.next_time_code(0).is_none());
 }

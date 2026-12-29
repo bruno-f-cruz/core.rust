@@ -13,6 +13,8 @@ rp2040 = ["harp-rp/rp2040", "rtic/thumbv6-backend", "dep:rp2040-boot2"]
 rp2350 = ["harp-rp/rp2350", "rtic/thumbv8main-backend"]
 # Generate the Harp clock on GP8.
 clock-output = []
+# Send the Harp Time Code on GP9.
+time-code = []
 
 [dependencies]
 harp-rp = { path = "../../platforms/harp-rp", default-features = false }
