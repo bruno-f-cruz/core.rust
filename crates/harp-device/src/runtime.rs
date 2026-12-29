@@ -6,7 +6,8 @@ use crate::identity::{HasIdentity, Identity};
 use crate::messages::{Messages, SendError};
 use crate::session::Session;
 use crate::settings::{self, HasSettings, NoStorage, Settings};
-use crate::timing::{ClockRegisters, HasClock};
+use crate::sync::{self, ClockFrame};
+use crate::timing::{ClockRegisters, ClockRole, HasClock};
 use crate::{Register, Response};
 use harp_protocol::{Error, MAX_FRAME_LEN, MIN_FRAME_LEN, Timestamp, decode_prefix};
 
@@ -223,8 +224,43 @@ impl<A: Application, const N: usize> Device<A, N> {
         }
     }
 
-    /// Record the last byte of a valid external time code.
+    /// Declare a clock output and its starting role. Call this only when the
+    /// platform sends the frames returned by [`Self::next_clock_frame`].
+    pub fn enable_clock_output(&mut self, role: ClockRole) {
+        self.state.clock.enable_output(role);
+    }
+
+    /// The clock output role, or `None` for a device without a clock output.
+    pub fn clock_role(&self) -> Option<ClockRole> {
+        self.state.clock.role()
+    }
+
+    /// Return the next frame due on the clock output, starting after `now_us`.
+    ///
+    /// Returns `None` without an output, while it is off, and for a repeater
+    /// that is not synchronized. Synchronization, timestamp writes and role
+    /// changes can replace the frame, so query it again after each of them.
+    pub fn next_clock_frame(&self, now_us: u64) -> Option<ClockFrame> {
+        match self.clock_role()? {
+            ClockRole::Off => return None,
+            ClockRole::Repeat if !self.synchronized(now_us) => return None,
+            ClockRole::Repeat | ClockRole::Generate => {}
+        }
+        // Skip the next boundary when its frame should already have started.
+        let from_us = now_us.wrapping_add(sync::FRAME_LEAD_US);
+        let (second, deadline_us) = self.next_second(from_us);
+        Some(ClockFrame {
+            start_us: deadline_us.wrapping_sub(sync::FRAME_LEAD_US),
+            bytes: sync::encode(second.wrapping_sub(1)),
+        })
+    }
+
+    /// Record the last byte of a valid external time code. A clock generator
+    /// ignores it.
     pub fn synchronize(&mut self, now_us: u64, seconds: u32) {
+        if self.clock_role() == Some(ClockRole::Generate) {
+            return;
+        }
         self.state.clock.synchronize(now_us, seconds);
         // A late code can briefly move the clock back across a boundary
         // whose heartbeat has already been emitted.
@@ -235,9 +271,12 @@ impl<A: Application, const N: usize> Device<A, N> {
     }
 
     /// Allow one missing one-second time code before reporting loss of sync.
+    /// The protocol defines a clock generator as always synchronized.
     fn synchronized(&self, now_us: u64) -> bool {
-        self.last_sync
-            .is_some_and(|last| now_us.wrapping_sub(last) < 2_000_000)
+        self.clock_role() == Some(ClockRole::Generate)
+            || self
+                .last_sync
+                .is_some_and(|last| now_us.wrapping_sub(last) < 2_000_000)
     }
 
     pub fn app(&self) -> &A {

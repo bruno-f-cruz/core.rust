@@ -18,13 +18,15 @@ static IMAGE_DEF: harp_rp::hal::block::ImageDef = harp_rp::hal::block::ImageDef:
 
 // The PAC names the timer interrupt differently on the two chip families.
 macro_rules! firmware {
-    ($timer_irq:ident, $alarm:ty, $timer:ident, $timer_init:ident, $usb:ident, $dpram:ident) => {
+    ($timer_irq:ident, $alarm:ty, $clock_irq:ident, $clock_alarm:ty, $timer:ident, $timer_init:ident, $usb:ident, $dpram:ident) => {
         #[rtic::app(device = harp_rp::hal::pac)]
         mod app {
             use fugit::ExtU32;
             use harp_fixture::Device;
-            use harp_rp::hal::{self, clocks::Clock, timer::Alarm};
-            use harp_rp::{SyncReceiver, UsbBus, UsbBusAllocator, UsbTransport};
+            use harp_rp::hal::{self, clocks::Clock, pio::PIOExt, timer::Alarm};
+            use harp_rp::{
+                ClockOutput, ClockRole, SyncReceiver, UsbBus, UsbBusAllocator, UsbTransport,
+            };
             use static_cell::StaticCell;
 
             static USB_BUS: StaticCell<UsbBusAllocator<UsbBus>> = StaticCell::new();
@@ -38,6 +40,7 @@ macro_rules! firmware {
                 usb: UsbTransport<'static>,
                 device: Device,
                 alarm: $alarm,
+                clock_output: Option<ClockOutput<hal::pac::PIO0, hal::pio::SM0, $clock_alarm>>,
             }
 
             #[init]
@@ -78,13 +81,29 @@ macro_rules! firmware {
                 let mut alarm = timer.alarm_0().unwrap();
                 alarm.schedule(200.micros()).unwrap();
                 alarm.enable_interrupt();
+                let mut device = Device::new(harp_rp::now_us());
+                let clock_output = if cfg!(feature = "clock-output") {
+                    let (mut pio, sm0, _, _, _) = p.PIO0.split(&mut p.RESETS);
+                    Some(ClockOutput::new(
+                        &mut device,
+                        ClockRole::Generate,
+                        &mut pio,
+                        sm0,
+                        pins.gpio8,
+                        timer.alarm_1().unwrap(),
+                        clocks.system_clock.freq(),
+                    ))
+                } else {
+                    None
+                };
                 (
                     Shared {},
                     Local {
                         sync,
                         usb,
                         alarm,
-                        device: Device::new(harp_rp::now_us()),
+                        device,
+                        clock_output,
                     },
                 )
             }
@@ -92,6 +111,13 @@ macro_rules! firmware {
             #[task(binds = UART1_IRQ, priority = 3, local = [sync])]
             fn clock_interrupt(cx: clock_interrupt::Context) {
                 cx.local.sync.on_interrupt();
+            }
+
+            #[task(binds = $clock_irq, priority = 3, local = [clock_output])]
+            fn clock_output_interrupt(cx: clock_output_interrupt::Context) {
+                if let Some(output) = cx.local.clock_output {
+                    output.on_interrupt();
+                }
             }
 
             // Periodic service is bounded even when USB retains an unread OUT packet.
@@ -111,6 +137,8 @@ macro_rules! firmware {
 firmware!(
     TIMER_IRQ_0,
     hal::timer::Alarm0,
+    TIMER_IRQ_1,
+    hal::timer::Alarm1,
     TIMER,
     new,
     USBCTRL_REGS,
@@ -120,6 +148,8 @@ firmware!(
 firmware!(
     TIMER0_IRQ_0,
     hal::timer::Alarm0<hal::timer::CopyableTimer0>,
+    TIMER0_IRQ_1,
+    hal::timer::Alarm1<hal::timer::CopyableTimer0>,
     TIMER0,
     new_timer0,
     USB,
