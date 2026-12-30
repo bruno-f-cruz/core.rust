@@ -16,10 +16,19 @@ use crate::hal::{
     },
     timer::{Alarm, Instant},
 };
-use crate::now_us;
+use crate::{SyncReceiver, now_us};
 
-/// The latest frame published by the task that owns the device.
-static NEXT: Mutex<Cell<Option<ClockFrame>>> = Mutex::new(Cell::new(None));
+/// What the pin should carry.
+#[derive(Clone, Copy)]
+enum Signal {
+    Idle,
+    Frame(ClockFrame),
+    /// The level of the clock input.
+    Input,
+}
+
+/// The latest signal published by the task that owns the device.
+static NEXT: Mutex<Cell<Signal>> = Mutex::new(Cell::new(Signal::Idle));
 
 /// How often the interrupt looks for a new frame or a changed start time.
 const REFRESH_US: u64 = 10_000;
@@ -32,16 +41,26 @@ const MAX_LATE_US: i64 = 20;
 
 /// State machine cycles per serial bit in the PIO program.
 const CYCLES_PER_BIT: u32 = 32;
+/// Offset of the instruction that drives the idle level and waits for a frame.
+const IDLE: u8 = 5;
+/// Offset of the loop that copies the clock input to the output.
+const COPY: u8 = 6;
 
 /// Sends Harp time codes on a chosen pin, as a clock generator or repeater.
 ///
 /// The output is optional. A device that does not construct it uses no PIO,
 /// alarm or pin for it and reports no clock output in `R_CLOCK_CONFIG`.
 ///
+/// A repeater copies the input pin of the [`SyncReceiver`] within about 1 us,
+/// whether or not the device is synchronized. Noise on the input is copied too.
+/// Starting to repeat during an input frame passes on the rest of that frame.
+///
 /// The pin drives the logic level of a 100 kbaud, 8N1 UART and idles high.
 pub struct ClockOutput<P: PIOExt, SM: StateMachineIndex, A: Alarm> {
     tx: Tx<(P, SM)>,
-    _state_machine: StateMachine<(P, SM), Running>,
+    state_machine: StateMachine<(P, SM), Running>,
+    program_offset: u8,
+    copying: bool,
     alarm: A,
 }
 
@@ -49,7 +68,8 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
     /// Configure the output and declare it on `device` with a starting role.
     ///
     /// The controller can change the role through `R_CLOCK_CONFIG`. Use GPIO0
-    /// to GPIO31, one free state machine and five free PIO instructions.
+    /// to GPIO31, one free state machine and eight free PIO instructions.
+    /// `input` is the clock input to copy as a repeater.
     /// `system_clock` is the current system clock frequency.
     ///
     /// Bind the alarm's interrupt to [`Self::on_interrupt`] at higher priority
@@ -58,9 +78,11 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
     /// [`UsbTransport`](crate::UsbTransport) or call
     /// [`synchronize_now`](crate::synchronize_now) at least every 10 ms, since
     /// they supply the next frame. Create at most one output.
-    pub fn new<App, I, F, D>(
+    #[allow(clippy::too_many_arguments)]
+    pub fn new<App, I, F, D, In>(
         device: &mut Device<App>,
         role: ClockRole,
+        input: &SyncReceiver<In>,
         pio: &mut PIO<P>,
         state_machine: UninitStateMachine<(P, SM)>,
         pin: Pin<I, F, D>,
@@ -72,6 +94,7 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
         I: PinId + ValidFunction<P::PinFunction>,
         F: Function,
         D: PullType,
+        In: PinId,
     {
         // Each bit takes 32 cycles. The next byte waits in the FIFO, so the
         // stop bit includes the two instructions that load it.
@@ -85,6 +108,9 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
             "    jmp x-- bit",
             "    set pins, 1 [29]",
             ".wrap",
+            "copy:",
+            "    mov pins, pins",
+            "    jmp copy",
         )
         .program;
         let program = pio
@@ -93,6 +119,7 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
 
         let number = pin.id().num;
         assert!(number < 32, "the clock output needs GPIO0 to GPIO31");
+        let program_offset = program.offset();
         let bit_clock = u64::from(BAUD_RATE * CYCLES_PER_BIT);
         // The divider has eight fractional bits.
         let divisor = (u64::from(system_clock.to_Hz()) * 256 + bit_clock / 2) / bit_clock;
@@ -103,6 +130,7 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
         let (mut state_machine, _, tx) = PIOBuilder::from_installed_program(program)
             .set_pins(number, 1)
             .out_pins(number, 1)
+            .in_pin_base(input.pin_number())
             .buffers(Buffers::OnlyTx)
             .clock_divisor_fixed_point((divisor >> 8) as u16, divisor as u8)
             .build(state_machine);
@@ -118,7 +146,9 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
 
         Self {
             tx,
-            _state_machine: state_machine.start(),
+            state_machine: state_machine.start(),
+            program_offset,
+            copying: false,
             alarm,
         }
     }
@@ -131,7 +161,13 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
         let now = now_us();
         let mut wake_us = now + REFRESH_US;
         let mut sent = false;
-        if let Some(frame) = next {
+        // The last frame has ended, since a wake-up follows it by 10 ms.
+        let copy = matches!(next, Signal::Input);
+        if copy != self.copying {
+            self.copying = copy;
+            self.jump(if copy { COPY } else { IDLE });
+        }
+        if let Signal::Frame(frame) = next {
             let wait_us = frame.start_us.wrapping_sub(now) as i64;
             if (-MAX_LATE_US..=MAX_WAIT_US).contains(&wait_us) {
                 while (frame.start_us.wrapping_sub(now_us()) as i64) > 0 {
@@ -151,6 +187,17 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
         schedule(&mut self.alarm, wake_us);
         sent
     }
+
+    fn jump(&mut self, instruction: u8) {
+        self.state_machine.exec_instruction(pio::Instruction {
+            operands: pio::InstructionOperands::JMP {
+                condition: pio::JmpCondition::Always,
+                address: self.program_offset + instruction,
+            },
+            delay: 0,
+            side_set: None,
+        });
+    }
 }
 
 fn schedule(alarm: &mut impl Alarm, at_us: u64) {
@@ -158,10 +205,14 @@ fn schedule(alarm: &mut impl Alarm, at_us: u64) {
     let _ = alarm.schedule_at(Instant::from_ticks(at_us));
 }
 
-/// Make the next frame available to the interrupt.
+/// Make the next signal available to the interrupt.
 pub(crate) fn publish<A: Application>(device: &Device<A>, now_us: u64) {
-    if device.clock_role().is_some() {
-        let next = device.next_clock_frame(now_us);
+    if let Some(role) = device.clock_role() {
+        let next = match device.next_clock_frame(now_us) {
+            Some(frame) => Signal::Frame(frame),
+            None if role == ClockRole::Repeat => Signal::Input,
+            None => Signal::Idle,
+        };
         critical_section::with(|cs| NEXT.borrow(cs).set(next));
     }
 }
