@@ -130,6 +130,7 @@ pub struct Identity {
     pub uid: [u8; 16],
     /// A byte sequence identifying the firmware build, or all zeros.
     pub tag: [u8; 8],
+    /// The protocol, firmware, hardware and core versions.
     pub version: Version,
 }
 
@@ -148,6 +149,7 @@ impl Identity {
 
 /// Provides the identity metadata of a device state.
 pub trait HasIdentity {
+    /// The values reported by the identity registers.
     fn identity(&self) -> &Identity;
 }
 

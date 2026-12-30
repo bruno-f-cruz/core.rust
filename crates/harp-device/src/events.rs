@@ -7,8 +7,11 @@ use harp_protocol::{Error, Frame, LOCAL_PORT, MessageKind, MessageType, Payload,
 /// A payload and the Harp timestamp captured with it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Event<T> {
+    /// The register that the event reports.
     pub address: u8,
+    /// When the value was captured.
     pub timestamp: Timestamp,
+    /// The payload.
     pub value: T,
 }
 
@@ -57,6 +60,7 @@ impl<T, const N: usize> Default for EventQueue<T, N> {
 }
 
 impl<T, const N: usize> EventQueue<T, N> {
+    /// Creates an empty queue.
     pub const fn new() -> Self {
         Self {
             slots: [const { None }; N],
@@ -65,14 +69,17 @@ impl<T, const N: usize> EventQueue<T, N> {
         }
     }
 
+    /// The number of queued events.
     pub const fn len(&self) -> usize {
         self.len
     }
 
+    /// Whether no event is queued.
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
 
+    /// The number of events the queue can hold.
     pub const fn capacity(&self) -> usize {
         N
     }
@@ -88,6 +95,7 @@ impl<T, const N: usize> EventQueue<T, N> {
         Ok(())
     }
 
+    /// The oldest event, which stays in the queue.
     pub fn front(&self) -> Option<&T> {
         self.slots.get(self.head)?.as_ref()
     }

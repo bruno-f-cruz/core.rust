@@ -22,14 +22,18 @@ const BUILTINS: [(u8, PayloadType); 2] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use]
 pub enum EventDisposition {
+    /// Leave queued events as they are.
     Keep,
+    /// Drop queued events and event frames not yet sent.
     Discard,
 }
 
 /// The reply and event policy change caused by one request.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SessionResponse<'a> {
+    /// The reply to send, if any.
     pub response: Response<'a>,
+    /// What to do with events queued before the request.
     pub events: EventDisposition,
 }
 
