@@ -4,4 +4,3 @@
 *.pdb
 /examples/*/target/
 /platforms/*/target/
-/tools/harp-host/target/

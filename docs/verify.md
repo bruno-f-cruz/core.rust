@@ -8,32 +8,43 @@ Record one row per requirement with protocol SHA and section, normative strength
 
 Toolkit 305c345 references protocol 11b584b in ProtocolReference.cs. The candidate firmware baseline deef545 includes later access changes. Registers are readable by default. In a `draft-02` device.yml, `access: Write` or `access: Event` does not forbid reads, so a rejected read in DeviceInterfaceSuite is a firmware defect. Only a register that declares `read: false` in the later schema rejects reads. Verify also attempts to read those registers and reports the expected error reply as a test error. Address 15 is reserved in deef545, which permits omission. The core implements it as zero because Toolkit's prerelease tests and older controllers read it as TimestampOffset. Classify mismatches against the pinned specification. Track harness gaps with independent evidence and reviewer sign-off before claiming coverage. Never change compliant firmware to silence an outdated test.
 
-## Host simulator
+## Virtual device
 
-Use Linux or run everything inside one WSL distribution. Install stable Rust, the .NET 8 SDK, Python 3.10+, a C compiler (`cc`) and `socat`. From the repository root run
+Use Linux or run everything inside one WSL distribution. Install stable Rust, the .NET 8 SDK, Python 3.10+, and a C compiler (`cc`). From the repository root run
 
 ```sh
 dotnet tool restore
-cargo build --locked --manifest-path tools/harp-host/Cargo.toml
-python3 scripts/verify-host.py
+cargo build --locked --manifest-path examples/virtual/Cargo.toml
+python3 examples/virtual/verify.py
 ```
 
-The script creates two temporary serial endpoints, starts the Rust host, checks identity and a scratch register round trip, restores the scratch value, and runs the pinned Verify prerelease suite. It stops both processes on exit. Inspect `host.html`, `host-verify.log`, `host-verify-exit-code.txt` and `host.log` under `target/verify/`. CI publishes these as `toolkit-verify-host`. A successful job means the smoke test passed and Verify produced a report. Review failures and skips separately.
+The script starts the virtual device on a temporary virtual port, checks identity and a scratch register round trip, restores the scratch value, and runs the pinned Verify prerelease suite. It stops the device on exit. Inspect `virtual.html`, `verify.log`, `verify-exit-code.txt` and `device.log` under `target/verify/`. CI publishes these as `toolkit-verify-virtual`. A successful job means the smoke test passed and Verify produced a report. Review failures and skips separately.
 
-Linux PTYs lack modem-control signals. Toolkit opens the port with DTR enabled, so the script compiles a small Linux test adapter and sets `LD_PRELOAD` for the Verify process tree only. The adapter models modem bits only on the temporary controller PTY when Linux returns `ENOTTY`. It does not change serial bytes or install a system driver. Never use this adapter for physical testing.
+The device shares the Pico registers and uses monotonic elapsed time. Reset recreates device state but keeps the port open, where a real device disappears from USB. A bootloader command exits after acknowledgement. Closing the port returns the device to Standby and discards unread data. A client that closes and reopens it within about 1 ms can go unnoticed. A virtual port does not model baud rate, hardware timing, external synchronization or boot ROM behavior. Restart the process between independent runs.
 
-The host shares the Pico registers and uses monotonic elapsed time. Reset recreates device state. A bootloader command exits after acknowledgement. A virtual serial link does not model USB disconnects, hardware timing, external synchronization or boot ROM behavior. Restart the process between independent runs.
+A client that is killed can leave the port locked. The device then creates a new port and updates the link, so prefer `--link` over the `/dev/pts` path.
+
+### Clients that need DTR
+
+Linux virtual ports (PTYs) have no modem lines, and the kernel rejects a request to set DTR with `ENOTTY`. Clients that ignore this error, such as pyserial, work as they are. The .NET `SerialPort` class fails to open the port when DTR is enabled, as Toolkit does, with "Inappropriate ioctl for device". Only the client can avoid this without root access or a kernel driver.
+
+The verification script therefore compiles a [small adapter](../examples/virtual/pty-modem.c) and sets `LD_PRELOAD` for the Verify process tree only. The adapter models modem bits only on the given port when Linux returns `ENOTTY`. It does not change serial bytes or install a system driver. Never use this adapter for physical testing. To run another .NET client against `/tmp/harp`:
+
+```sh
+cc -shared -fPIC -o /tmp/pty-modem.so examples/virtual/pty-modem.c
+HARP_VERIFY_PTY=/tmp/harp LD_PRELOAD=/tmp/pty-modem.so dotnet tool run harp.toolkit -- verify --port /tmp/harp --prerelease
+```
 
 ### Native Windows
 
 With a signed virtual null-modem driver providing a dedicated pair such as COM10 and COM11, run these commands in separate terminals after restoring the .NET tool. Replace both names with the paired ports. Never point Verify at an active device.
 
 ```powershell
-cargo run --locked --manifest-path tools/harp-host/Cargo.toml -- --port COM10
-dotnet tool run harp.toolkit -- verify --port COM11 --prerelease --report host.html
+cargo run --locked --manifest-path examples/virtual/Cargo.toml -- --port COM10
+dotnet tool run harp.toolkit -- verify --port COM11 --prerelease --report virtual.html
 ```
 
-Stop the simulator with Ctrl+C. The Linux workflow needs no Windows virtual ports.
+Stop the device with Ctrl+C. The Linux workflow needs no Windows virtual ports.
 
 ## First RP board
 

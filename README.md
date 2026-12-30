@@ -7,9 +7,8 @@ The two portable libraries use stable Rust 2024, require no allocator and forbid
 | Folder | Contents |
 |---|---|
 | `crates/` | The portable core. It has no chip, board or operating system code. `harp-fixture` is a test device shared by the targets below. |
-| `platforms/` | One library per target family, with its drivers. It has no `main` and leaves the pins to its user. `harp-rp` covers the RP2040 and RP2350. |
-| `examples/` | Complete programs that use a platform. Each has a `main`, picks the pins and priorities and runs a device. `pico` runs the test device and is also used to test the core on hardware. |
-| `tools/` | Programs that run on a computer. |
+| `platforms/` | One library per target family, with its drivers. It has no `main` and leaves choices such as pins to its user. `harp-rp` covers the RP2040 and RP2350. `harp-linux` runs a virtual device on a computer. |
+| `examples/` | Complete programs that use a platform. Each has a `main`, sets up its hardware and runs a device. Both run the test device and are also used to test the core: `pico` on hardware and `virtual` on a computer. |
 | `verification/` | Kani proofs of the core. |
 
 A real device is a program like these examples, in its own repository. It depends on the core and one platform. The core never depends on a platform. Each platform and example is a separate Cargo workspace, since they build for different targets.
@@ -32,6 +31,22 @@ The example assumes the device-specific publisher trait is in scope. The core ca
 `after` specifies the earliest transmission time in monotonic microseconds relative to the service call. It preserves the original Harp timestamp across synchronization and controller time changes. Use `Interval` for periodic acquisition, with one sample per poll and missed ticks coalesced. Neither API guarantees delivery latency under backpressure.
 
 The RP UART1 interrupt timestamps each received byte at higher priority than USB. The runtime snapshots the latest complete time code and monotonic counter in one critical section. It applies the mapping before timestamping the next operation. Calls to hardware and USB run outside that critical section. A coherent snapshot prevents torn reads. Corrections and explicit clock writes can still move Harp time backward. Physical alignment and latency require hardware measurements.
+
+### Running a device on Linux
+
+The [Linux platform](platforms/harp-linux/src/lib.rs) runs any `Application` as a virtual device, with the same core as the firmware. It creates a virtual serial port for Harp clients to open.
+
+```rust
+fn main() -> std::io::Result<()> {
+    let port = harp_linux::Port::create(Some("/tmp/my-device".as_ref()))?;
+    let stop = harp_linux::stop_on_signal()?;
+    harp_linux::run(port, stop, |app: &mut App, events| app.service(events))
+}
+```
+
+To try it with the fixture, run `cargo run --manifest-path examples/virtual/Cargo.toml -- --link /tmp/harp` and open `/tmp/harp` in a client. Without `--link` it prints a `/dev/pts` path. Ctrl+C stops it and removes the link.
+
+Closing the client returns the device to Standby. Some clients, including Harp.Toolkit and Bonsai, need [an adapter](docs/verify.md#clients-that-need-dtr) because virtual ports have no DTR line. The device has no pins, so it reports no clock or time code output and never synchronizes.
 
 ### Generating or repeating the Harp clock
 
@@ -102,7 +117,7 @@ Add [timestamp and configuration handlers](crates/harp-device/src/timing.rs) and
 
 ## Host verification
 
-[Run Toolkit Verify on Linux or WSL](docs/verify.md#host-simulator) using a virtual serial pair and the same register implementation as the Pico. The desktop adapter also accepts a Windows COM port.
+[Run Toolkit Verify on Linux or WSL](docs/verify.md#virtual-device) using a virtual device with the same registers as the Pico. `harp-virtual --port` serves an existing serial port instead, including a Windows COM port.
 
 ## RP2040 verification fixture
 
@@ -138,7 +153,7 @@ cargo check --locked --no-default-features --target thumbv6m-none-eabi
 cargo check --locked --no-default-features --target thumbv8m.main-none-eabihf
 ```
 
-CI rejects any formatting difference and any Clippy warning. The root commands above do not cover the platforms, which are separate workspaces. Lint `harp-rp` for both chips from its own folder.
+CI rejects any formatting difference and any Clippy warning. The root commands above do not cover the platforms and examples, which are separate workspaces. For `harp-linux` and `virtual`, run the same format, Clippy and test commands from their folders. Lint `harp-rp` for both chips from its own folder.
 
 ```sh
 cd platforms/harp-rp

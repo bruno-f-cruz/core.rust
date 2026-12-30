@@ -1,5 +1,5 @@
 // Linux PTYs carry serial bytes but have no modem lines. Model the line
-// state used by System.IO.Ports only for the harness's controller endpoint.
+// state used by System.IO.Ports only for the port named by HARP_VERIFY_PTY.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stdatomic.h>

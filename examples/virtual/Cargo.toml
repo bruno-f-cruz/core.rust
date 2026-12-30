@@ -1,5 +1,5 @@
 [package]
-name = "harp-host"
+name = "harp-virtual"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -11,4 +11,7 @@ unsafe_code = "forbid"
 
 [dependencies]
 harp-fixture = { path = "../../crates/harp-fixture" }
+harp-linux = { path = "../../platforms/harp-linux" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 serialport = { version = "=4.8.1", default-features = false }
