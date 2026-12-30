@@ -1,4 +1,4 @@
-# Rust Harp core
+# core.rust
 
 This repository contains Rust libraries for building [Harp](https://harp-tech.org) devices. You describe the registers of your device and write its behavior. The libraries handle the Harp protocol: the common registers, replies, events, heartbeats and timestamps.
 

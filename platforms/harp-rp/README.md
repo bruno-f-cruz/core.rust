@@ -4,7 +4,7 @@ This library runs a `harp-device` application on the RP2040 or RP2350. It provid
 
 ```toml
 [dependencies]
-harp-rp = { git = "https://github.com/bruno-f-cruz/rust-core", features = ["rp2040"] }
+harp-rp = { git = "https://github.com/bruno-f-cruz/core.rust", features = ["rp2040"] }
 ```
 
 The clock and time code outputs carry 3.3 V logic levels, not RS-232. Add the driver or isolator your connector needs.

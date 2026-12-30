@@ -48,11 +48,11 @@ Copy the example and replace the test device with your own. Add `harp-rp` with e
 
 ```toml
 [dependencies]
-harp-device = { git = "https://github.com/bruno-f-cruz/rust-core" }
-harp-rp = { git = "https://github.com/bruno-f-cruz/rust-core", features = ["rp2040"] }
+harp-device = { git = "https://github.com/bruno-f-cruz/core.rust" }
+harp-rp = { git = "https://github.com/bruno-f-cruz/core.rust", features = ["rp2040"] }
 ```
 
-[main.rs](https://github.com/bruno-f-cruz/rust-core/blob/main/examples/pico/src/main.rs) shows the complete setup. It does the following:
+[main.rs](https://github.com/bruno-f-cruz/core.rust/blob/main/examples/pico/src/main.rs) shows the complete setup. It does the following:
 
 1. Call [`init_runtime`](../api/harp_rp/fn.init_runtime.html) before anything else.
 2. Set up the chip clocks and a timer at 1 MHz: `TIMER` on the RP2040 or `TIMER0` on the RP2350.

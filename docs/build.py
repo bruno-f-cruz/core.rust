@@ -19,7 +19,7 @@ SITE = ROOT / "target" / "site"
 TARGET = ROOT / "target" / "rustdoc"
 API = TARGET / "doc"
 CHIP_TARGET = "thumbv6m-none-eabi"
-SOURCE_URL = "https://github.com/bruno-f-cruz/rust-core/blob/main/"
+SOURCE_URL = "https://github.com/bruno-f-cruz/core.rust/blob/main/"
 
 
 def build():

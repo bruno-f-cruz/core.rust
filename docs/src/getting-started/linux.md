@@ -18,7 +18,7 @@ Without `--link`, the program prints a path under `/dev/pts`. Prefer `--link`: a
 
 A Linux virtual port has no DTR line. .NET clients that enable DTR fail to open it, with "Inappropriate ioctl for device". Harp.Toolkit is one of them. Other .NET clients may be affected too. Clients that ignore the error, such as pyserial, work as they are.
 
-The repository has a small adapter, [pty-modem.c](https://github.com/bruno-f-cruz/rust-core/blob/main/examples/virtual/pty-modem.c), that answers the DTR requests for one port. It does not change the data and installs nothing. Build it, then start the client with it. This runs Harp.Toolkit Verify against `/tmp/harp`:
+The repository has a small adapter, [pty-modem.c](https://github.com/bruno-f-cruz/core.rust/blob/main/examples/virtual/pty-modem.c), that answers the DTR requests for one port. It does not change the data and installs nothing. Build it, then start the client with it. This runs Harp.Toolkit Verify against `/tmp/harp`:
 
 ```sh
 dotnet tool restore

@@ -1,4 +1,4 @@
-# Rust Harp core
+# core.rust
 
 This repository contains Rust libraries for building [Harp](https://harp-tech.org) devices. A device combines the portable core with the platform for its chip or computer. To build one, start with [Building a device](docs/src/getting-started/installation.md) or copy one of the examples.
 

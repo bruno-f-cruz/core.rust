@@ -4,5 +4,5 @@ This library runs a `harp-device` application as a virtual device on a computer.
 
 ```toml
 [dependencies]
-harp-linux = { git = "https://github.com/bruno-f-cruz/rust-core" }
+harp-linux = { git = "https://github.com/bruno-f-cruz/core.rust" }
 ```
