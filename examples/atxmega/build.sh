@@ -19,10 +19,10 @@ case "$mcu" in
         # LLVM 23 misaddresses incoming stack arguments on three-byte-PC AVR.
         # ThinLTO avoids the argument promotion that triggered it in the fixture.
         export CARGO_PROFILE_RELEASE_LTO=thin
-        cargo +nightly rustc --locked --release -Zbuild-std=core --target avr-none "$@" -- --emit=llvm-ir,link
+        cargo +nightly-2026-12-30 rustc --locked --release -Zbuild-std=core --target avr-none "$@" -- --emit=llvm-ir,link
         python3 check-stack-args.py "$CARGO_TARGET_DIR"
         ;;
-    *) cargo +nightly build --locked --release -Zbuild-std=core --target avr-none "$@" ;;
+    *) cargo +nightly-2026-12-30 build --locked --release -Zbuild-std=core --target avr-none "$@" ;;
 esac
 elf="$CARGO_TARGET_DIR/avr-none/release/harp-atxmega-fixture.elf"
 avr-size -A "$elf"

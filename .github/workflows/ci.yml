@@ -140,7 +140,7 @@ jobs:
       FLAGS: ${{ matrix.flags }}
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install nightly --profile minimal --component rust-src
+      - run: rustup toolchain install nightly-2026-12-30 --profile minimal --component rust-src
       - run: |
           sudo apt-get update
           sudo apt-get install -y gcc-avr binutils-avr avr-libc

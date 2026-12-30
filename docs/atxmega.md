@@ -6,10 +6,10 @@ The platform starts on a 32 MHz external oscillator connected to XTAL1. It uses 
 
 ## Build
 
-Install AVR GCC, AVR libc and AVR binutils (Debian/Ubuntu packages `gcc-avr`, `avr-libc` and `binutils-avr`). Rust uses the nightly `avr-none` target and builds `core` for the selected CPU. Builds for the 128 KiB variants also require Python 3.8 or later for the compiler check.
+Install AVR GCC, AVR libc and AVR binutils (Debian/Ubuntu packages `gcc-avr`, `avr-libc` and `binutils-avr`). Rust uses the pinned `nightly-2026-12-30` toolchain with the `avr-none` target and builds `core` for the selected CPU. Builds for the 128 KiB variants also require Python 3.8 or later for the compiler check.
 
 ```sh
-rustup toolchain install nightly --profile minimal --component rust-src
+rustup toolchain install nightly-2026-12-30 --profile minimal --component rust-src
 examples/atxmega/build.sh atxmega32a4u
 examples/atxmega/build.sh atxmega64a4u
 examples/atxmega/build.sh atxmega128a4u
@@ -45,7 +45,7 @@ The Behavior profile drives the four digital outputs, three valve outputs, three
 ### Verify USB recovery before loading the fixture
 
 1. Confirm the board is HW2.0 and record its assembly number. Save the matching stock application HEX locally. For confirmed assembly 0, use the official Behavior v3.4 image. [Behavior HW2.0 assembly 0 recovery image](https://github.com/harp-tech/device.behavior/releases/download/v3.4.0/Behavior-fw3.4-harp1.15-hw2.0-ass0.hex)
-2. With the stock firmware still installed, close other serial clients and start the read-only probe below. Reset or power cycle the test board while the probe is waiting. The stock loader listens for about three seconds before starting the application, on the same FT232 port at 1 Mbit/s. If USB re-enumeration changes the port name, retry with the confirmed name. The desired response on an ATxmega128A1U reports a 512-byte page. The probe queries the page size and exits. It never issues a flash or EEPROM write. [Resident Harp bootloader](https://github.com/harp-tech/atxmega.bootloader)
+2. With the stock firmware still installed, close other serial clients and start the read-only probe below. Power cycle the test board while the probe is waiting to observe the loader startup window. The stock loader listens for about three seconds before starting the application, on the same FT232 port at 1 Mbit/s. If USB re-enumeration changes the port name, retry with the confirmed name. The desired response on an ATxmega128A1U reports a 512-byte page. The probe queries the page size and exits. It never issues a flash or EEPROM write. [Resident Harp bootloader](https://github.com/harp-tech/atxmega.bootloader)
 3. After the loader times out, confirm the stock application answers on the same serial port. Only proceed once the probe succeeds and the original HEX is available. If the installed bootloader is absent, damaged, or unreachable over USB, programming through PDI is a separate recovery path.
 
 ```sh
@@ -53,9 +53,11 @@ python -m pip install pyserial
 python examples/atxmega/probe-loader.py COM3
 ```
 
-The stock updater derives compatibility metadata from the HEX filename and the running device's registers. Rename a copy of the dedicated Behavior fixture using the documented convention for the confirmed assembly, for example `Behavior-fw0.1-harp2.0-hw2.0-ass0.hex` for assembly 0. The generic MCU images do not select the Behavior pin profile. When restoring the stock image from the fixture, the normal compatibility check sees the shared fixture's test identity and name. Use the updater's documented forced recovery mode only after confirming the exact board and file. When no application answers, start the recovery while the loader is listening or after the probe confirms persistent programming mode. Check `harp.toolkit update --help` for the installed updater, and consult its recovery procedure. [Harp Toolkit firmware updates](https://harp-tech.org/toolkit/articles/update.html)
+Toolkit derives compatibility metadata from the HEX filename and the running device's registers. Its reset tests can clear a custom device name, so record the name before Verify if you need to restore it. Rename a copy of the dedicated Behavior fixture using the documented convention for the confirmed assembly, for example `Behavior-fw0.1-harp2.0-hw2.0-ass0.hex` for assembly 0. The generic MCU images lack the Behavior pin profile.
 
-Reboot and firmware-update commands wait for the reply to leave the AVR USART. Firmware update writes the resident loader's programming marker to the final EEPROM byte and resets the MCU. Ordinary reboot leaves EEPROM untouched and waits for the stock loader's application timeout. The MCU requires an installed Harp loader and its boot reset fuse. USB transfer, firmware-update handoff and recovery from the fixture still need a physical bench pass.
+Toolkit 0.6.2's `update --force` bypasses the compatibility check even when the running application answers. Confirm the exact board, assembly and image before using it. Toolkit can request bootloader entry from a responsive application over USB without a manual reset. When the application is silent, start the recovery during the loader startup window or while the loader is in persistent programming mode. [Harp Toolkit firmware updates](https://harp-tech.org/toolkit/articles/update.html)
+
+Reboot and firmware-update commands wait for the reply to leave the AVR USART. Firmware update writes the resident loader's programming marker to the final EEPROM byte and resets the MCU. Ordinary reboot leaves EEPROM untouched and waits for the stock loader's application timeout. The MCU requires an installed Harp loader and its boot reset fuse.
 
 ## Bench verification
 
@@ -68,4 +70,10 @@ dotnet tool run harp.toolkit -- verify --port COM3 --prerelease --report atxmega
 
 Confirm the identity, scratch register round trip, heartbeat, external clock alignment, and reboot. On a generic build with optional outputs, measure generation lead time, repeat edge delay and Time Code start time with an analyzer. Test firmware-update entry after verifying the recovery image and access to the resident loader. Record MCU and board assembly, firmware hash, toolkit report and analyzer traces. See the [qualification procedure](verify.md) for interpretation of candidate-profile results.
 
-CI builds the generic and output-enabled firmware for all four MCUs and the dedicated Behavior HW2.0 image. Physical USB, timing and recovery qualification are pending.
+### Behavior HW2.0 assembly 0 results
+
+- The stock bootloader answered the USB page-size query with 512 bytes. Toolkit 0.6.2 `update --force` installed the fixture over the same USB serial port. Restoring the stock application has yet to be tested.
+- The fixture passed 512 scratch register transactions over USB. Hardware timestamps advanced at the correct rate after the AVR calling-convention fix.
+- Toolkit 0.6.2 prerelease verification recorded 48 passes, one expected rejection of the fixture's unallocated WhoAmI value (0), and four skips in metadata and clock coverage.
+
+CI builds the generic and output-enabled firmware for all four MCUs and the dedicated Behavior HW2.0 image. External synchronization and optional output timing still require physical measurements.
