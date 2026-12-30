@@ -8,11 +8,9 @@ harp-protocol = { git = "https://github.com/bruno-f-cruz/rust-core" }
 
 ## Registers
 
-```rust
-{{#include ../../snippets/src/bin/events.rs:imports}}
+[!code-rust[](../../snippets/src/bin/events.rs#imports)]
 
-{{#include ../../snippets/src/bin/events.rs:registers}}
-```
+[!code-rust[](../../snippets/src/bin/events.rs#registers)]
 
 - A register holds one integer or `f32`, or a fixed-size array of them.
 - A write returns the value that was applied. Return `Applied::error()` to reject it.
@@ -23,35 +21,25 @@ harp-protocol = { git = "https://github.com/bruno-f-cruz/rust-core" }
 
 List the events of the device in an enum. `encode` chooses the register address for each one.
 
-```rust
-{{#include ../../snippets/src/bin/events.rs:message}}
-```
+[!code-rust[](../../snippets/src/bin/events.rs#message)]
 
 Then name that enum in the application and add the registers:
 
-```rust
-{{#include ../../snippets/src/bin/events.rs:application}}
-```
+[!code-rust[](../../snippets/src/bin/events.rs#application)]
 
 The controller chooses the mode. A device starts in Standby, where it sends no events. It returns to Standby when the controller disconnects.
 
 ## Send events
 
-```rust
-{{#include ../../snippets/src/bin/events.rs:service}}
-```
+[!code-rust[](../../snippets/src/bin/events.rs#service)]
 
 `read_level` and `read_axes` stand for your own code. Call `service` from the service function of the platform:
 
-```rust
-{{#include ../../snippets/src/bin/events.rs:main}}
-```
+[!code-rust[](../../snippets/src/bin/events.rs#main)]
 
 In firmware, call [`Device::service`](../api/harp_device/runtime/struct.Device.html#method.service) from the task that owns the device:
 
-```rust
-{{#include ../../snippets/src/rp.rs:service}}
-```
+[!code-rust[](../../snippets/src/rp.rs#service)]
 
 ## What to watch out for
 

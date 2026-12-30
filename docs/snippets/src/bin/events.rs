@@ -1,12 +1,12 @@
-// ANCHOR: imports
+// <imports>
 use std::num::NonZeroU64;
 
 use harp_device::identity::{Identity, SemanticVersion, Version};
 use harp_device::runtime::{Application, Events, State};
 use harp_device::{Applied, Handlers, Register, device_registers};
-// ANCHOR_END: imports
+// </imports>
 
-// ANCHOR: message
+// <message>
 use harp_device::events::Event;
 use harp_device::runtime::Message;
 use harp_protocol::{Error, Timestamp};
@@ -35,9 +35,9 @@ impl Message for SensorMessage {
         }
     }
 }
-// ANCHOR_END: message
+// </message>
 
-// ANCHOR: registers
+// <registers>
 #[derive(Default)]
 struct Sensor {
     gain: u8,
@@ -65,9 +65,9 @@ static LEVEL: Handlers<State<Sensor>, u16> =
 /// Register 34: the latest X, Y and Z values, three S16, read-only.
 static AXES: Handlers<State<Sensor>, [i16; 3]> =
     Handlers::new(Some(|state| state.app.axes.into()), None);
-// ANCHOR_END: registers
+// </registers>
 
-// ANCHOR: application
+// <application>
 impl Application for Sensor {
     type Message = SensorMessage;
 
@@ -92,9 +92,9 @@ impl Application for Sensor {
         self.sampling = active.then(|| Interval::new(now_us, 0, PERIOD_US));
     }
 }
-// ANCHOR_END: application
+// </application>
 
-// ANCHOR: service
+// <service>
 use harp_device::messages::{Interval, SendError};
 
 const PERIOD_US: NonZeroU64 = NonZeroU64::new(10_000).unwrap();
@@ -115,7 +115,7 @@ impl Sensor {
         Ok(())
     }
 }
-// ANCHOR_END: service
+// </service>
 
 fn read_level() -> u16 {
     512
@@ -125,7 +125,7 @@ fn read_axes() -> [i16; 3] {
     [0, 0, 1000]
 }
 
-// ANCHOR: main
+// <main>
 fn main() -> std::io::Result<()> {
     let port = harp_linux::Port::create(Some("/tmp/sensor".as_ref()))?;
     let stop = harp_linux::stop_on_signal()?;
@@ -134,7 +134,7 @@ fn main() -> std::io::Result<()> {
         let _ = sensor.service(events);
     })
 }
-// ANCHOR_END: main
+// </main>
 
 #[cfg(test)]
 mod tests {

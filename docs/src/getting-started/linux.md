@@ -32,9 +32,7 @@ Verify reports a failure for the WhoAmI of the test device, because it is 0. For
 
 ## Run your own device
 
-```rust
-{{#include ../../snippets/src/bin/first-device.rs:main}}
-```
+[!code-rust[](../../snippets/src/bin/first-device.rs#main)]
 
 The last argument is called about once per millisecond. Read inputs and send events there, as shown in [Add registers and events](registers.md). To control the loop yourself, call [`Port::poll`](../api/harp_linux/struct.Port.html#method.poll) instead of `run`.
 

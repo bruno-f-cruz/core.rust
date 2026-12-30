@@ -18,9 +18,7 @@ harp-linux = { git = "https://github.com/bruno-f-cruz/rust-core" }
 
 Put this in `src/main.rs`:
 
-```rust
-{{#include ../../snippets/src/bin/first-device.rs:device}}
-```
+[!code-rust[](../../snippets/src/bin/first-device.rs#device)]
 
 - `Handlers` binds a read and a write function to a register. The value type sets the wire type. Use `None` for an operation that the register does not support.
 - [`device_registers!`](../api/harp_device/macro.device_registers.html) adds the common registers, which use addresses 0 to 19. Yours start at 32.
@@ -32,9 +30,7 @@ Put this in `src/main.rs`:
 
 Add a `main` function:
 
-```rust
-{{#include ../../snippets/src/bin/first-device.rs:main}}
-```
+[!code-rust[](../../snippets/src/bin/first-device.rs#main)]
 
 `cargo run` now creates a serial port at `/tmp/pump`. Any program that can write to a serial port can test it. This one reads WhoAmI, using Python and [pyserial](https://pypi.org/project/pyserial/):
 

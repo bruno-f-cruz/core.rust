@@ -1,4 +1,4 @@
-// ANCHOR: device
+// <device>
 use harp_device::identity::{Identity, SemanticVersion, Version};
 use harp_device::runtime::{Application, State};
 use harp_device::{Handlers, Register, device_registers};
@@ -36,9 +36,9 @@ impl Application for Pump {
     const REGISTERS: &'static [Register<'static, State<Self>>] =
         &device_registers![Register::new(32, &SPEED)];
 }
-// ANCHOR_END: device
+// </device>
 
-// ANCHOR: main
+// <main>
 fn main() -> std::io::Result<()> {
     let port = harp_linux::Port::create(Some("/tmp/pump".as_ref()))?;
     let stop = harp_linux::stop_on_signal()?;
@@ -46,7 +46,7 @@ fn main() -> std::io::Result<()> {
         // Runs about once per millisecond.
     })
 }
-// ANCHOR_END: main
+// </main>
 
 #[cfg(test)]
 mod tests {

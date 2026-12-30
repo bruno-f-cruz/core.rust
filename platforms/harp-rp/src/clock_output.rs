@@ -46,7 +46,7 @@ const IDLE: u8 = 5;
 /// Offset of the loop that copies the clock input to the output.
 const COPY: u8 = 6;
 
-/// Sends Harp time codes on a chosen pin, as a clock generator or repeater.
+/// Sends the Harp clock on a chosen pin, as a generator or repeater.
 ///
 /// The output is optional. A device that does not construct it uses no PIO,
 /// alarm or pin for it and reports no clock output in `R_CLOCK_CONFIG`.

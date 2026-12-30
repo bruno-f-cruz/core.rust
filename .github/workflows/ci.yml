@@ -33,7 +33,9 @@ jobs:
           cargo +stable clippy --locked --all-targets -- -D warnings
           cargo +stable test --locked
           cargo +stable clippy --locked --lib --target thumbv6m-none-eabi -- -D warnings
-      - run: cargo +stable install mdbook --version 0.5.4 --locked
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
       - run: python3 docs/build.py
       # The format that actions/deploy-pages expects. Nothing is published here.
       - uses: actions/upload-pages-artifact@v3

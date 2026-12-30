@@ -6,9 +6,7 @@ A transport moves bytes between a [`Device`](../api/harp_device/runtime/struct.D
 
 This example serves a device over TCP:
 
-```rust
-{{#include ../../snippets/src/bin/tcp.rs:serve}}
-```
+[!code-rust[](../../snippets/src/bin/tcp.rs#serve)]
 
 Keep these rules in any transport:
 
@@ -20,9 +18,7 @@ Keep these rules in any transport:
 
 The caller handles the last one here:
 
-```rust
-{{#include ../../snippets/src/bin/tcp.rs:main}}
-```
+[!code-rust[](../../snippets/src/bin/tcp.rs#main)]
 
 `Scratch` is the test device. Use your own application in its place.
 

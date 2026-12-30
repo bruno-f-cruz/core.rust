@@ -8,9 +8,7 @@ The pin carries 3.3 V logic levels, not RS-232.
 
 The output is optional. It needs one PIO state machine, one timer alarm and any of GPIO0 to GPIO31. It can share a PIO block with the clock output.
 
-```rust
-{{#include ../../snippets/src/rp.rs:time_code}}
-```
+[!code-rust[](../../snippets/src/rp.rs#time_code)]
 
 This snippet uses the imports of the [clock output](clock.md#generate-or-repeat-a-clock). Keep the returned value. The output stops when it is dropped.
 
@@ -26,9 +24,7 @@ The rate starts at 1000 baud. It can be 100 to 10000 baud, or 0 to turn the outp
 
 The core has no register for this, so add your own. The test device has this one at address 33:
 
-```rust
-{{#include ../../../crates/harp-fixture/src/lib.rs:time_code_baud}}
-```
+[!code-rust[](../../../crates/harp-fixture/src/lib.rs#time_code_baud)]
 
 Replace `Scratch` with your application and add the register to your table, as in [Add registers and events](registers.md). The register rejects other rates. It also rejects every write if the device has no time code output.
 

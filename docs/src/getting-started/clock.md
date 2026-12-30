@@ -8,9 +8,7 @@ The pins carry 3.3 V logic levels. Add the driver or isolator that your clock co
 
 The output is optional. A device has one only if you create a `ClockOutput`. It needs one state machine of a PIO block, one timer alarm and any of GPIO0 to GPIO31. This function puts it on GPIO8 of an RP2040:
 
-```rust
-{{#include ../../snippets/src/rp.rs:clock}}
-```
+[!code-rust[](../../snippets/src/rp.rs#clock)]
 
 Keep the returned value. The output stops when it is dropped. The `sync` argument is the [clock input](#follow-a-clock).
 
@@ -46,8 +44,6 @@ The role returns to the one in your code after a restart. A device without a clo
 
 `SyncReceiver` uses UART1 and accepts GPIO5, GPIO9, GPIO21 or GPIO25.
 
-```rust
-{{#include ../../snippets/src/rp.rs:sync}}
-```
+[!code-rust[](../../snippets/src/rp.rs#sync)]
 
 Call `on_interrupt` on it from `UART1_IRQ`, at high priority. `UsbTransport` applies the received time to the device. The heartbeat reports the device as synchronized until 2 s pass without a valid message.

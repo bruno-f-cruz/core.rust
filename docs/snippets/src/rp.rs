@@ -1,6 +1,6 @@
 //! Outputs of the RP platform.
 
-// ANCHOR: clock
+// <clock>
 use harp_device::runtime::{Application, Device};
 use harp_rp::hal::{self, fugit::HertzU32, gpio, pac::PIO0, pio};
 use harp_rp::{ClockOutput, ClockRole, SyncReceiver};
@@ -27,9 +27,9 @@ pub fn clock_output<A: Application>(
         system_clock,
     )
 }
-// ANCHOR_END: clock
+// </clock>
 
-// ANCHOR: time_code
+// <time_code>
 use harp_rp::TimeCodeOutput;
 
 pub type TimeCode = TimeCodeOutput<PIO0, pio::SM1, hal::timer::Alarm2>;
@@ -49,9 +49,9 @@ pub fn time_code_output<A: Application>(
         .expect("a supported rate");
     output
 }
-// ANCHOR_END: time_code
+// </time_code>
 
-// ANCHOR: sync
+// <sync>
 use hal::pac::{RESETS, UART1};
 
 pub fn clock_input(
@@ -62,9 +62,9 @@ pub fn clock_input(
 ) -> SyncReceiver {
     SyncReceiver::new(uart, pin, peripheral_clock, resets)
 }
-// ANCHOR_END: sync
+// </sync>
 
-// ANCHOR: service
+// <service>
 /// Call this from the task that also polls the USB transport.
 pub fn service<A: Application>(device: &mut Device<A>) {
     let now_us = harp_rp::synchronize_now(device);
@@ -72,4 +72,4 @@ pub fn service<A: Application>(device: &mut Device<A>) {
         // Read inputs and send events here.
     });
 }
-// ANCHOR_END: service
+// </service>

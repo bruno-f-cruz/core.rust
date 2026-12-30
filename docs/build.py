@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the documentation website into target/site, then check its links
-and snippets.
+and snippets. View it with `python3 -m http.server -d target/site`.
 
-Needs mdBook and the thumbv6m-none-eabi Rust target.
+Needs the .NET SDK and the thumbv6m-none-eabi Rust target.
 """
 
 from html.parser import HTMLParser
@@ -31,7 +31,11 @@ def build():
     chip_api.parent.mkdir(exist_ok=True)
     if not chip_api.is_symlink():
         chip_api.symlink_to("../doc")
-    env = dict(os.environ, RUSTDOCFLAGS="-D warnings")
+    # The separator allows spaces in the paths.
+    flags = ["-D", "warnings",
+             "--extend-css", str(ROOT / "docs/rustdoc/style.css"),
+             "--html-before-content", str(ROOT / "docs/rustdoc/header.html")]
+    env = dict(os.environ, CARGO_ENCODED_RUSTDOCFLAGS="\x1f".join(flags))
     for manifest, *options in (
         ["Cargo.toml"],
         ["platforms/harp-linux/Cargo.toml"],
@@ -42,7 +46,10 @@ def build():
              "--manifest-path", ROOT / manifest, *options],
             check=True, env=env,
         )
-    subprocess.run(["mdbook", "build", ROOT / "docs"], check=True)
+    shutil.rmtree(SITE, ignore_errors=True)
+    subprocess.run(["dotnet", "tool", "restore"], check=True, cwd=ROOT)
+    subprocess.run(["dotnet", "docfx", "build", "docs/docfx.json", "--warningsAsErrors"],
+                   check=True, cwd=ROOT)
     shutil.copytree(API, SITE / "api", ignore=shutil.ignore_patterns(".lock"))
 
 
@@ -61,13 +68,12 @@ class Page(HTMLParser):
 
 
 def missing_snippets():
-    """Find the includes that failed. mdBook only logs a missing file and
-    ignores a missing anchor."""
+    """Find the includes that failed. docfx ignores a missing region."""
     for path in SITE.glob("**/*.html"):
         if path.is_relative_to(SITE / "api"):
             continue
         page = path.read_text(encoding="utf-8")
-        if "{{#include" in page or re.search(r"<code[^>]*>\s*</code>", page):
+        if "[!code" in page or re.search(r"<code[^>]*>\s*</code>", page):
             yield path
 
 
@@ -75,8 +81,7 @@ def broken_links():
     """Check the articles, including their links to API pages and to source
     files on GitHub. Rustdoc checks the links in the API pages."""
     for path in SITE.rglob("*.html"):
-        # The 404 page has links for the path of the published site.
-        if path.is_relative_to(SITE / "api") or path == SITE / "404.html":
+        if path.is_relative_to(SITE / "api"):
             continue
         for link in Page(path).links:
             url, fragment = urldefrag(link)

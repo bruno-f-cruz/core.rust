@@ -15,7 +15,7 @@ use crate::hal::{
 
 static CAPTURE: Mutex<Cell<Option<(u64, u32)>>> = Mutex::new(Cell::new(None));
 
-/// UART1 receiver for Harp clock time codes, by default on GPIO5.
+/// UART1 receiver for the Harp clock, by default on GPIO5.
 pub struct Receiver<I: PinId = Gpio5> {
     uart: pac::UART1,
     pin: Pin<I, FunctionUart, PullUp>,

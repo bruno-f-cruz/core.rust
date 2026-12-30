@@ -23,7 +23,7 @@ static SCRATCH: Handlers<State<Scratch>, u16> = Handlers::new(
     }),
 );
 
-// ANCHOR: time_code_baud
+// <time_code_baud>
 /// Harp Time Code baud rate. Zero turns the output off, and is the only value
 /// reported by a build without the output.
 static TIME_CODE_BAUD: Handlers<State<Scratch>, u32> = Handlers::new(
@@ -33,7 +33,7 @@ static TIME_CODE_BAUD: Handlers<State<Scratch>, u32> = Handlers::new(
         Err(_) => Applied::error(),
     }),
 );
-// ANCHOR_END: time_code_baud
+// </time_code_baud>
 
 impl Application for Scratch {
     type Message = core::convert::Infallible;

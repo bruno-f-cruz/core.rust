@@ -1,0 +1,6 @@
+- name: Getting started
+  href: getting-started/
+- name: API reference
+  href: api-reference.md
+- name: Verification
+  href: verification/

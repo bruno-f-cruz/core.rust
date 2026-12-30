@@ -1,4 +1,4 @@
-// ANCHOR: serve
+// <serve>
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
@@ -42,9 +42,9 @@ fn serve<A: Application>(
         }
     }
 }
-// ANCHOR_END: serve
+// </serve>
 
-// ANCHOR: main
+// <main>
 fn main() -> io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:4000")?;
     let mut device = Device::<harp_fixture::Scratch>::new(now_us());
@@ -61,7 +61,7 @@ fn main() -> io::Result<()> {
         }
     }
 }
-// ANCHOR_END: main
+// </main>
 
 #[cfg(test)]
 mod tests {
