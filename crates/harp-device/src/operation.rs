@@ -29,7 +29,9 @@ const ALIVE_EN: u8 = 0x80;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum OperationMode {
+    /// Replies to requests and sends no events.
     Standby = 0,
+    /// Replies to requests and sends events.
     Active = 1,
 }
 
@@ -92,6 +94,7 @@ impl OperationControl {
         })
     }
 
+    /// The current operating mode.
     pub const fn mode(&self) -> OperationMode {
         if self.allows_events() {
             OperationMode::Active
@@ -113,14 +116,17 @@ impl OperationControl {
         self.value & MODE_MASK == OperationMode::Active as u8
     }
 
+    /// Whether the controller asked for no replies.
     pub const fn replies_muted(&self) -> bool {
         self.value & MUTE_RPL != 0
     }
 
+    /// Whether the controller allows the device's visual indicators.
     pub const fn visual_indicators_enabled(&self) -> bool {
         self.value & VISUAL_EN != 0
     }
 
+    /// Whether the controller allows the operation LED.
     pub const fn operation_led_enabled(&self) -> bool {
         self.value & OPLED_EN != 0
     }
@@ -162,7 +168,9 @@ impl OperationControl {
 /// A captured Heartbeat or legacy Alive event suitable for queueing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PeriodicEvent {
+    /// The `R_HEARTBEAT` event.
     Heartbeat(Event<u16>),
+    /// The legacy `R_TIMESTAMP_SECOND` event.
     Alive(Event<u32>),
 }
 

@@ -128,7 +128,9 @@ impl ClockRegisters {
 
 /// Supplies clock state and a reading from its associated microsecond counter.
 pub trait HasClock {
+    /// The state used by [`registers`].
     fn clock(&mut self) -> &mut ClockRegisters;
+    /// The current reading of the free-running microsecond counter.
     fn counter_us(&self) -> u64;
 }
 

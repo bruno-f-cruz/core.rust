@@ -16,7 +16,9 @@ pub const FRAME_LEAD_US: u64 = 5 * 100 + 672;
 /// A frame to send contiguously, starting at a monotonic time in microseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClockFrame {
+    /// When the first start bit begins.
     pub start_us: u64,
+    /// The frame, in transmission order.
     pub bytes: [u8; FRAME_LEN],
 }
 
@@ -40,6 +42,7 @@ impl Default for Decoder {
 }
 
 impl Decoder {
+    /// Creates a decoder that waits for a header.
     pub const fn new() -> Self {
         Self {
             received: 0,

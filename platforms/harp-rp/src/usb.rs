@@ -66,6 +66,9 @@ pub struct UsbTransport<'a> {
 }
 
 impl<'a> UsbTransport<'a> {
+    /// Create the USB serial port. Its product name is [`Application::NAME`].
+    ///
+    /// The USB IDs are C0DE:CAFE, for development only.
     pub fn new<A: Application>(bus: &'a UsbBusAllocator<UsbBus>) -> Self {
         let cdc = Serial(CdcAcmClass::new(bus, PACKET_SIZE as u16));
         // Development-only IDs from the original fixture.

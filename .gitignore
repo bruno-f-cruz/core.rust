@@ -4,3 +4,4 @@
 *.pdb
 /examples/*/target/
 /platforms/*/target/
+/docs/snippets/target/
