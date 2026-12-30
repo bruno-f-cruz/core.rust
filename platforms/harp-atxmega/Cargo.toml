@@ -1,0 +1,19 @@
+[package]
+name = "harp-atxmega"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+behavior-hw2 = []
+clock-output = []
+time-code = []
+
+[target.'cfg(target_arch = "avr")'.dependencies]
+harp-device = { path = "../../crates/harp-device" }
+harp-protocol = { path = "../../crates/harp-protocol" }
+
+[dev-dependencies]
+harp-device = { path = "../../crates/harp-device" }
