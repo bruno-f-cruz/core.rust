@@ -62,11 +62,11 @@ cargo build --locked --release --target thumbv8m.main-none-eabihf --no-default-f
 
 In `verification`, run `cargo fmt -- --check` and the [proofs](verification/README.md).
 
-To build the documentation website, install mdBook once, then run the script from the repository root and open `target/site/index.html`:
+To build the documentation website, install the .NET 8 SDK or later. Run these commands from the repository root, then open http://localhost:8000:
 
 ```sh
-cargo install mdbook --version 0.5.4 --locked
 python3 docs/build.py
+python3 -m http.server -d target/site
 ```
 
 CI runs these checks and rejects formatting differences and Clippy warnings. It also builds the Pico example with its optional outputs and [tests the virtual device](examples/virtual/README.md) with Harp.Toolkit.
