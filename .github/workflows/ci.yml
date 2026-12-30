@@ -37,10 +37,24 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: python3 docs/build.py
-      # The format that actions/deploy-pages expects. Nothing is published here.
       - uses: actions/upload-pages-artifact@v3
         with:
           path: target/site
+
+  deploy-docs:
+    if: github.event_name == 'push'
+    needs: docs
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency: deploy-docs
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
 
   proofs:
     runs-on: ubuntu-latest
