@@ -1,0 +1,22 @@
+[package]
+name = "harp-linux"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+harp-device = { path = "../../crates/harp-device" }
+harp-protocol = { path = "../../crates/harp-protocol" }
+serialport = { version = "=4.8.1", default-features = false }
+signal-hook = { version = "0.3.18", default-features = false }
+
+# The version serialport already uses. It provides safe calls for the
+# terminal and file flags that serialport does not expose.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.26.4", default-features = false, features = ["fs", "term"] }
