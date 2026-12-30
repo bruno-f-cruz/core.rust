@@ -7,9 +7,12 @@ pub use harp_device::runtime::Action;
 use harp_device::runtime::{Application, State};
 use harp_device::{Applied, Handlers, Register, device_registers};
 
+/// A device with a volatile U16 scratch register at address 32 and the time code
+/// baud rate at address 33. It sends no events of its own.
 #[derive(Default)]
 pub struct Scratch(u16);
 
+/// The test device, ready for a transport.
 pub type Device = harp_device::runtime::Device<Scratch>;
 
 static SCRATCH: Handlers<State<Scratch>, u16> = Handlers::new(
@@ -20,6 +23,7 @@ static SCRATCH: Handlers<State<Scratch>, u16> = Handlers::new(
     }),
 );
 
+// <time_code_baud>
 /// Harp Time Code baud rate. Zero turns the output off, and is the only value
 /// reported by a build without the output.
 static TIME_CODE_BAUD: Handlers<State<Scratch>, u32> = Handlers::new(
@@ -29,6 +33,7 @@ static TIME_CODE_BAUD: Handlers<State<Scratch>, u32> = Handlers::new(
         Err(_) => Applied::error(),
     }),
 );
+// </time_code_baud>
 
 impl Application for Scratch {
     type Message = core::convert::Infallible;

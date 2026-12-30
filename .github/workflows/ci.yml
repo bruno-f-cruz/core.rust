@@ -21,6 +21,27 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target thumbv6m-none-eabi
+      - name: Check the snippets
+        working-directory: docs/snippets
+        run: |
+          cargo +stable fmt -- --check
+          cargo +stable clippy --locked --all-targets -- -D warnings
+          cargo +stable test --locked
+          cargo +stable clippy --locked --lib --target thumbv6m-none-eabi -- -D warnings
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: python3 docs/build.py
+      # The format that actions/deploy-pages expects. Nothing is published here.
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/site
+
   proofs:
     runs-on: ubuntu-latest
     timeout-minutes: 15

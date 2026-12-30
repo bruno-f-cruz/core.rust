@@ -8,20 +8,30 @@
 
 use crate::{Applied, Handlers, Register};
 
+/// The size of `R_DEVICE_NAME` in bytes. Shorter names end with zeros.
 pub const NAME_LENGTH: usize = 25;
+/// The number of register definitions returned by [`registers`].
 pub const REGISTER_COUNT: usize = 3;
+/// `R_RESET_DEV` bit: restore the defaults and reboot.
 pub const RST_DEF: u8 = 1;
+/// `R_RESET_DEV` bit: reboot with the saved values.
 pub const RST_EE: u8 = 2;
+/// `R_RESET_DEV` bit: save the current values and reboot.
 pub const SAVE: u8 = 4;
+/// `R_RESET_DEV` bit: restore the default device name and reboot.
 pub const NAME_TO_DEFAULT: u8 = 8;
+/// `R_RESET_DEV` bit: enter the bootloader.
 pub const UPDATE_FIRMWARE: u8 = 32;
+/// `R_RESET_DEV` read-only bit: the device started with its defaults.
 pub const BOOT_DEF: u8 = 64;
+/// `R_RESET_DEV` read-only bit: the device started with saved values.
 pub const BOOT_EE: u8 = 128;
 
 /// Persistent core values. Storage also owns persistence of application registers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Snapshot {
     pub name: [u8; NAME_LENGTH],
+    /// The legacy serial number.
     pub serial: u16,
 }
 
@@ -32,11 +42,15 @@ pub struct Snapshot {
 /// retain the previous committed state on failure or interrupted operations.
 pub trait Storage {
     type Error;
+    /// Read the committed values, or `None` to start with defaults.
     fn load(&mut self) -> Result<Option<Snapshot>, Self::Error>;
+    /// Commit core and application values together.
     fn save(&mut self, snapshot: Snapshot) -> Result<(), Self::Error>;
     /// Commit core metadata while preserving previously stored application values.
     fn save_core(&mut self, snapshot: Snapshot) -> Result<(), Self::Error>;
+    /// Make the defaults the permanent boot option.
     fn erase(&mut self) -> Result<(), Self::Error>;
+    /// Whether values can be saved. If not, requests to save are rejected.
     fn available(&self) -> bool {
         true
     }
@@ -70,6 +84,7 @@ pub enum Action {
     FirmwareUpdate,
 }
 
+/// The reset, name and serial number registers, with their storage.
 pub struct Settings<S: Storage = NoStorage> {
     storage: S,
     defaults: Snapshot,
@@ -116,15 +131,19 @@ impl<S: Storage> Settings<S> {
         })
     }
 
+    /// The action requested by the last reset write, if any. Taking clears it.
     pub fn take_action(&mut self) -> Option<Action> {
         self.action.take()
     }
+    /// The current name and serial number.
     pub fn snapshot(&self) -> Snapshot {
         self.current
     }
+    /// The storage passed to [`Self::load`].
     pub fn storage(&self) -> &S {
         &self.storage
     }
+    /// The storage passed to [`Self::load`].
     pub fn storage_mut(&mut self) -> &mut S {
         &mut self.storage
     }
@@ -197,8 +216,11 @@ impl<S: Storage> Settings<S> {
     }
 }
 
+/// Supplies the settings of a device state.
 pub trait HasSettings {
+    /// The kind of storage behind the settings.
     type Storage: Storage;
+    /// The settings used by [`registers`].
     fn settings(&mut self) -> &mut Settings<Self::Storage>;
 }
 impl<S: Storage> HasSettings for Settings<S> {
@@ -208,6 +230,7 @@ impl<S: Storage> HasSettings for Settings<S> {
     }
 }
 
+/// Defines `R_RESET_DEV`, `R_DEVICE_NAME` and `R_SERIAL_NUMBER`.
 pub const fn registers<'a, D: HasSettings>() -> [Register<'a, D>; REGISTER_COUNT] {
     [
         Register::new(

@@ -114,6 +114,7 @@ pub struct Handlers<D, T> {
 }
 
 impl<D, T: RegisterValue> Handlers<D, T> {
+    /// Binds the callbacks. Pass `None` for an operation the register rejects.
     pub const fn new(read: Option<Read<D, T>>, write: Option<Write<D, T>>) -> Self {
         Self { read, write }
     }
@@ -197,7 +198,9 @@ impl<D, T: RegisterValue> Invoke<D> for Handlers<D, T> {
 /// Invalid fixed-register definitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefinitionError {
+    /// Two registers share this address.
     DuplicateAddress(u8),
+    /// The register at this address has no elements or does not fit in a frame.
     InvalidCount(u8),
 }
 

@@ -1,0 +1,24 @@
+# The code shown in the articles, so that it is compiled and tested.
+[package]
+name = "docs-snippets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace]
+resolver = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+harp-device = { path = "../../crates/harp-device" }
+harp-protocol = { path = "../../crates/harp-protocol" }
+
+[target.'cfg(target_os = "none")'.dependencies]
+harp-rp = { path = "../../platforms/harp-rp", features = ["rp2040"] }
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+harp-fixture = { path = "../../crates/harp-fixture" }
+harp-linux = { path = "../../platforms/harp-linux" }

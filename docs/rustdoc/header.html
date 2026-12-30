@@ -1,0 +1,19 @@
+<header class="site-header">
+  <a class="site-logo" data-page="index.html"><img data-image="logo.svg" alt="Harp"><span>Rust Core</span></a>
+  <a data-page="getting-started/installation.html">Getting started</a>
+  <a class="active" data-page="api-reference.html">API reference</a>
+  <a data-page="verification/verify.html">Verification</a>
+</header>
+<script>
+  {
+    // The path from this page to the root of the site.
+    const root = document.querySelector('meta[name="rustdoc-vars"]').dataset.rootPath + '../';
+    document.querySelectorAll('[data-page]').forEach(link => link.href = root + link.dataset.page);
+    document.querySelectorAll('[data-image]').forEach(image => image.src = root + image.dataset.image);
+    // Use the theme selected on the other pages.
+    const theme = localStorage.getItem('theme') || 'light';
+    localStorage.setItem('rustdoc-use-system-theme', theme === 'auto');
+    if (theme !== 'auto') localStorage.setItem('rustdoc-theme', theme);
+    updateTheme();
+  }
+</script>

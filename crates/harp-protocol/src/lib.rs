@@ -5,8 +5,11 @@
 
 #![no_std]
 
+/// The shortest frame: a header and a checksum around an empty payload.
 pub const MIN_FRAME_LEN: usize = 6;
+/// The longest frame. A buffer of this size holds any encoded frame.
 pub const MAX_FRAME_LEN: usize = 257;
+/// The port of the device itself, used by all replies and events.
 pub const LOCAL_PORT: u8 = 0xff;
 
 const HEADER_LEN: usize = MIN_FRAME_LEN - 1;
@@ -14,6 +17,7 @@ const TIMESTAMP_LEN: usize = 6;
 const TIMESTAMP_FLAG: u8 = 0x10;
 const ERROR_FLAG: u8 = 0x08;
 
+/// The operation carried by a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum MessageKind {
@@ -22,9 +26,11 @@ pub enum MessageKind {
     Event = 3,
 }
 
+/// The first byte of a frame: the operation and the error flag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MessageType {
     pub kind: MessageKind,
+    /// Set in a reply to a request that the device rejected.
     pub error: bool,
 }
 
@@ -47,6 +53,7 @@ impl MessageType {
     }
 }
 
+/// The type of each payload element, with its wire value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PayloadType {
@@ -62,6 +69,7 @@ pub enum PayloadType {
 }
 
 impl PayloadType {
+    /// The size of one element in bytes.
     pub const fn width(self) -> usize {
         (self as u8 & 0x0f) as usize
     }
@@ -99,6 +107,7 @@ impl PayloadType {
     }
 }
 
+/// One decoded payload element.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Value {
     U8(u8),
@@ -112,6 +121,7 @@ pub enum Value {
     F32(f32),
 }
 
+/// Borrowed payload bytes with their element type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Payload<'a> {
     element_type: Option<PayloadType>,
@@ -135,10 +145,12 @@ impl<'a> Payload<'a> {
         })
     }
 
+    /// The element type, or `None` for a timestamp-only frame.
     pub const fn element_type(self) -> Option<PayloadType> {
         self.element_type
     }
 
+    /// The payload as little-endian wire bytes.
     pub const fn as_bytes(self) -> &'a [u8] {
         self.bytes
     }
@@ -148,6 +160,7 @@ impl<'a> Payload<'a> {
         self.values().len()
     }
 
+    /// Whether the payload has no elements.
     pub const fn is_empty(self) -> bool {
         self.bytes.is_empty()
     }
@@ -161,33 +174,54 @@ impl<'a> Payload<'a> {
     }
 }
 
+/// A Harp time as sent on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timestamp {
+    /// Whole seconds of Harp time.
     pub seconds: u32,
     /// Fractional units of 32 microseconds.
     pub ticks: u16,
 }
 
+/// A decoded frame, or one to encode. The payload borrows its bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Frame<'a> {
     pub message_type: MessageType,
+    /// The register that the frame reads, writes or reports.
     pub address: u8,
+    /// The port the frame is for. A device answers only [`LOCAL_PORT`].
     pub port: u8,
+    /// The Harp time. Device replies and events always have one.
     pub timestamp: Option<Timestamp>,
     pub payload: Payload<'a>,
 }
 
+/// The reason a frame could not be decoded or encoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    Incomplete { needed: usize },
+    /// The input ends before the frame does. `needed` counts from its start.
+    Incomplete {
+        needed: usize,
+    },
+    /// The length field is too small for the frame's fixed fields.
     InvalidLength(u8),
     InvalidMessageType(u8),
     InvalidPayloadType(u8),
+    /// A frame to encode has neither a payload type nor a timestamp.
     MissingTimestamp,
+    /// The payload is not a whole number of elements.
     InvalidPayloadLength,
-    Checksum { expected: u8, actual: u8 },
+    /// The checksum in the frame does not match its bytes.
+    Checksum {
+        expected: u8,
+        actual: u8,
+    },
+    /// The payload does not fit in [`MAX_FRAME_LEN`].
     FrameTooLong,
-    OutputTooShort { needed: usize },
+    /// The output buffer is shorter than the encoded frame.
+    OutputTooShort {
+        needed: usize,
+    },
 }
 
 impl Frame<'_> {

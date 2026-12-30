@@ -1,0 +1,102 @@
+/* Make the API pages look like the articles, which use the docfx template. */
+:root {
+    --site-header-height: 60px;
+    --font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", "Liberation Sans", Arial, sans-serif;
+    --font-family-code: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+:root[data-theme="light"] {
+    --main-background-color: #fff;
+    --main-color: #212529;
+    --sidebar-background-color: #fff;
+    --sidebar-background-color-hover: #f8f9fa;
+    --code-block-background-color: #f8f9fa;
+    --headings-border-bottom-color: #dee2e6;
+    --border-color: #dee2e6;
+    --link-color: #0d6efd;
+    --sidebar-link-color: #212529;
+}
+
+:root[data-theme="dark"] {
+    --main-background-color: #212529;
+    --main-color: #dee2e6;
+    --sidebar-background-color: #212529;
+    --sidebar-background-color-hover: #2b3035;
+    --code-block-background-color: #2b3035;
+    --headings-border-bottom-color: #495057;
+    --border-color: #495057;
+    --link-color: #6ea8fe;
+    --sidebar-link-color: #dee2e6;
+}
+
+body, a, button, h1, h2, h3, h4, h5, h6, .sidebar, .search-input, .item-table {
+    font-family: var(--font-family);
+}
+
+h1, h2, h3, h4 {
+    font-weight: 500;
+}
+
+.site-header {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 200;
+    box-sizing: border-box;
+    height: var(--site-header-height);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 20px;
+    overflow-x: auto;
+    white-space: nowrap;
+    background: var(--main-background-color);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.site-header a {
+    flex-shrink: 0;
+    color: var(--main-color);
+    opacity: 0.65;
+}
+
+.site-header a:hover, .site-header a.active, .site-header .site-logo {
+    opacity: 1;
+    text-decoration: none;
+}
+
+.site-logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: 16px;
+    font-size: 20px;
+}
+
+.site-logo img {
+    height: 50px;
+}
+
+body.rustdoc {
+    padding-top: var(--site-header-height);
+}
+
+:target {
+    scroll-margin-top: calc(var(--site-header-height) + 8px);
+}
+
+.sidebar {
+    border-right: 1px solid var(--border-color);
+}
+
+@media (min-width: 701px) {
+    .rustdoc .sidebar {
+        top: var(--site-header-height);
+        height: calc(100vh - var(--site-header-height));
+    }
+}
+
+@media (max-width: 700px) {
+    .rustdoc .mobile-topbar, .rustdoc .sidebar {
+        top: var(--site-header-height);
+    }
+}

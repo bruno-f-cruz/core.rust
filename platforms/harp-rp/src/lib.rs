@@ -1,3 +1,17 @@
+//! Run a Harp device on an RP2040 or RP2350.
+//!
+//! Select the chip with the `rp2040` or `rp2350` feature. Exactly one is
+//! required.
+//!
+//! - [`UsbTransport`] connects a [`Device`] to a computer over USB.
+//! - [`SyncReceiver`] follows an external Harp clock.
+//! - [`ClockOutput`] generates or repeats the Harp clock. It is optional.
+//! - [`TimeCodeOutput`] sends the Harp Time Code. It is optional.
+//!
+//! The firmware owns the chip setup, the pins and the interrupts. Call
+//! [`init_runtime`] first and poll the transport from one task. The `pico`
+//! example in this repository is a complete program.
+
 #![no_std]
 
 #[cfg(not(any(feature = "rp2040", feature = "rp2350")))]
@@ -48,6 +62,7 @@ pub unsafe fn init_runtime() {
 
 /// Access a device briefly, for example through an RTIC resource lock.
 pub trait DeviceAccess<A: Application> {
+    /// Run `f` with exclusive access to the device.
     fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R;
 }
 

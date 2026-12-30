@@ -46,7 +46,9 @@ pub struct UnsupportedBaudRate;
 /// a monotonic time in microseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeCode {
+    /// When the first start bit begins.
     pub start_us: u64,
+    /// The encoded Harp second.
     pub second: u32,
     /// The rate of this packet, never zero.
     pub baud_rate: u32,

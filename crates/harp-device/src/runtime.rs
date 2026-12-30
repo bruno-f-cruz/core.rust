@@ -14,6 +14,8 @@ use harp_protocol::{Error, MAX_FRAME_LEN, MIN_FRAME_LEN, Timestamp, decode_prefi
 
 /// Encoding is normally supplied by a generated register binding.
 pub trait Message {
+    /// Write one complete event frame and return its length.
+    /// [`Event::encode`](crate::events::Event::encode) does this for a typed value.
     fn encode(self, timestamp: Timestamp, output: &mut [u8]) -> Result<usize, Error>;
 }
 
@@ -39,10 +41,12 @@ pub struct Events<'a, M, const N: usize = 64> {
 }
 
 impl<M, const N: usize> Events<'_, M, N> {
+    /// The monotonic time of this service call, in microseconds.
     pub fn now_us(&self) -> u64 {
         self.now_us
     }
 
+    /// The Harp timestamp given to events, unless [`Self::at`] replaces it.
     pub fn timestamp(&self) -> Timestamp {
         self.timestamp
     }
@@ -72,6 +76,7 @@ impl<M, const N: usize> Events<'_, M, N> {
         tagged
     }
 
+    /// Queue a message. It fails in Standby or when the queue is full.
     pub fn send(&mut self, message: M) -> Result<(), SendError> {
         let message = Queued {
             message,
@@ -85,6 +90,7 @@ impl<M, const N: usize> Events<'_, M, N> {
         }
     }
 
+    /// Cancel the queued messages for which `keep` returns false.
     pub fn retain(&mut self, mut keep: impl FnMut(&M) -> bool) {
         self.messages.retain(|entry| keep(&entry.message));
     }
@@ -92,11 +98,16 @@ impl<M, const N: usize> Events<'_, M, N> {
 
 /// Device-specific state and callbacks, with no transport dependencies.
 pub trait Application: Default + Sized + 'static {
+    /// The events this device sends. Use an enum with one variant per register, or
+    /// [`Infallible`](core::convert::Infallible) for a device without events.
     type Message: Message;
 
     /// A device name of at most 25 bytes.
     const NAME: &'static str;
+    /// The device identity and its versions.
     const IDENTITY: Identity;
+    /// The complete register table, built with
+    /// [`device_registers!`](crate::device_registers).
     const REGISTERS: &'static [Register<'static, State<Self>>];
 
     /// The core clears messages on Standby and disconnect before this callback.
@@ -108,11 +119,14 @@ pub trait Application: Default + Sized + 'static {
     }
 }
 
+/// The state passed to register handlers: the application and the common
+/// registers.
 pub struct State<A> {
     clock: ClockRegisters,
     counter: u64,
     settings: Settings,
     time_code_baud: Option<u32>,
+    /// The device-specific state.
     pub app: A,
 }
 
@@ -208,12 +222,23 @@ macro_rules! device_registers {
     };
 }
 
+/// An action the controller requested through the reset register.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Restart the device.
     Reboot,
+    /// Enter the bootloader to update the firmware.
     Bootloader,
 }
 
+/// A complete Harp device without its transport.
+///
+/// A platform library normally drives it. A custom transport passes received
+/// bytes to [`Self::receive`] and sends the frames that it, [`Self::next_dump`],
+/// [`Self::periodic`] and [`Self::next_event`] return. `N` is the number of
+/// events that can wait to be sent.
+///
+/// Every method takes readings of the same free-running microsecond counter.
 pub struct Device<A: Application, const N: usize = 64> {
     messages: Messages<Queued<A::Message>, N>,
     state: State<A>,
@@ -227,6 +252,12 @@ pub struct Device<A: Application, const N: usize = 64> {
 }
 
 impl<A: Application, const N: usize> Device<A, N> {
+    /// Create a device in Standby, with Harp time starting at zero.
+    ///
+    /// # Panics
+    ///
+    /// Panics if [`Application::NAME`] is longer than 25 bytes or the register
+    /// table is invalid, for example with a duplicate address.
     pub fn new(now_us: u64) -> Self {
         let mut name = [0; settings::NAME_LENGTH];
         name[..A::NAME.len()].copy_from_slice(A::NAME.as_bytes());
@@ -329,6 +360,7 @@ impl<A: Application, const N: usize> Device<A, N> {
                 .is_some_and(|last| now_us.wrapping_sub(last) < 2_000_000)
     }
 
+    /// The device-specific state.
     pub fn app(&self) -> &A {
         &self.state.app
     }
@@ -345,6 +377,9 @@ impl<A: Application, const N: usize> Device<A, N> {
         self.state.clock.next_second(now_us)
     }
 
+    /// Run application code that can read inputs and send events.
+    ///
+    /// Events get the Harp timestamp of `now_us` unless they carry their own.
     pub fn service<R>(
         &mut self,
         now_us: u64,
@@ -361,10 +396,13 @@ impl<A: Application, const N: usize> Device<A, N> {
         run(&mut self.state.app, &mut events)
     }
 
+    /// The number of messages rejected because the queue was full.
     pub fn dropped_events(&self) -> u32 {
         self.messages.dropped()
     }
 
+    /// The next due event, or `None`.
+    ///
     /// The transport owns the returned frame until delivery or disconnect.
     pub fn next_event(&mut self, now_us: u64) -> Option<&[u8]> {
         while let Some((entry, timestamp)) = self.messages.pop_due(now_us) {
@@ -379,6 +417,8 @@ impl<A: Application, const N: usize> Device<A, N> {
         None
     }
 
+    /// Supply one received byte. Returns the reply when it completes a request.
+    ///
     /// Discard incomplete frames after 100 ms of silence on the serial link.
     pub fn receive(&mut self, byte: u8, now_us: u64) -> Option<&[u8]> {
         if now_us.saturating_sub(self.last_byte) >= 100_000 {
@@ -425,6 +465,10 @@ impl<A: Application, const N: usize> Device<A, N> {
         }
     }
 
+    /// The next reply of a register dump, or `None` when there is no more.
+    ///
+    /// After each reply from [`Self::receive`], call this and send the results
+    /// until it returns `None`, before supplying another byte.
     pub fn next_dump(&mut self, now_us: u64) -> Option<&[u8]> {
         let synced = self.synchronized(now_us);
         self.state.counter = now_us;
@@ -434,6 +478,8 @@ impl<A: Application, const N: usize> Device<A, N> {
             .ok()?
     }
 
+    /// The Heartbeat or legacy Alive event of a new second, or `None`.
+    ///
     /// Emit at most one event for the latest elapsed second.
     pub fn periodic(&mut self, now_us: u64) -> Option<&[u8]> {
         let second = self.state.clock.capture(now_us).seconds;
@@ -453,10 +499,13 @@ impl<A: Application, const N: usize> Device<A, N> {
         Some(&self.output[..len])
     }
 
+    /// As [`Self::disconnect_at`], at the time of the last received byte.
     pub fn disconnect(&mut self) {
         self.disconnect_at(self.last_byte);
     }
 
+    /// Return to Standby and discard everything pending. Call this when the
+    /// controller closes the link.
     pub fn disconnect_at(&mut self, now_us: u64) {
         self.used = 0;
         let _ = self.session.disconnect();
