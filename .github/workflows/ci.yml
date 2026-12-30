@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: boards/pico
+        working-directory: examples/pico
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target thumbv6m-none-eabi,thumbv8m.main-none-eabihf
@@ -77,8 +77,8 @@ jobs:
         with:
           name: harp-pico-rp2040
           path: |
-            boards/pico/harp-pico.uf2
-            boards/pico/SHA256SUMS
+            examples/pico/harp-pico.uf2
+            examples/pico/SHA256SUMS
           if-no-files-found: error
 
   simulator:
