@@ -4,7 +4,7 @@ The two portable libraries use stable Rust 2024, require no allocator and forbid
 
 ## Building a device
 
-Implement [Application](crates/harp-device/src/runtime.rs) and define the register table with `device_registers!`. The [RP platform](platforms/harp-rp/src/lib.rs) supplies the USB driver, an optional UART1 clock receiver and an optional clock output. The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) demonstrates what generated bindings could look like. Its bindings are hand-written for API evaluation.
+Implement [Application](crates/harp-device/src/runtime.rs) and define the register table with `device_registers!`. The [RP platform](platforms/harp-rp/src/lib.rs) supplies the USB driver, an optional UART1 clock receiver, an optional clock output and an optional time code output. The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) demonstrates what generated bindings could look like. Its bindings are hand-written for API evaluation.
 
 ```rust
 device.service(now_us, |app, events| {
@@ -43,6 +43,41 @@ The controller selects the role through `R_CLOCK_CONFIG`. `CLK_GEN` sends the de
 
 The pin carries 3.3 V logic levels. Add the driver or isolator that your clock connector needs. `SyncReceiver` accepts GPIO5, GPIO9, GPIO21 or GPIO25.
 
+### Sending the Harp Time Code
+
+The [Harp Time Code](https://github.com/harp-tech/protocol/blob/main/TimeCode.md) lets non-Harp acquisition systems record the current Harp second. A device has no time code output unless it constructs [TimeCodeOutput](platforms/harp-rp/src/time_code.rs). It needs one PIO state machine, one timer alarm and any of GPIO0 to GPIO31. It can share a PIO block with the clock output.
+
+```rust
+let time_code = TimeCodeOutput::new(
+    &mut device,
+    &mut pio,
+    sm1,
+    pins.gpio9,
+    timer.alarm_2().unwrap(),
+    clocks.system_clock.freq(),
+);
+```
+
+Call `time_code.on_interrupt()` from the alarm's interrupt, at higher priority than the task that owns the device and lower priority than the clock input and output. The [Pico fixture](boards/pico/src/main.rs) shows the complete wiring with its `time-code` feature, which sends on GP9.
+
+Each packet starts at the beginning of the second it encodes. The output follows the device's Harp clock whether or not it is synchronized or generating.
+
+The rate starts at 1000 baud. It can be 100 to 10000 baud, or 0 to turn the output off. The core assigns no register for it. A device can add its own:
+
+```rust
+static TIME_CODE_BAUD: Handlers<State<App>, u32> = Handlers::new(
+    Some(|state| state.time_code_baud_rate().into()),
+    Some(|state, rate| match state.set_time_code_baud_rate(rate) {
+        Ok(()) => rate.into(),
+        Err(_) => Applied::error(),
+    }),
+);
+```
+
+A new rate applies from the next packet. After 0, a packet being sent finishes and the pin stays high. A later non-zero rate starts at the next second. To start with another setting, call `device.set_time_code_baud_rate` after constructing the output.
+
+The pin carries 3.3 V logic levels, not RS-232. A packet more than 20 us late is skipped, as is one that a clock step makes due while another is being sent.
+
 ### Using a custom transport
 
 1. Combine the [identity registers](crates/harp-device/src/identity.rs) and application handlers into one register table. Create a [session](crates/harp-device/src/session.rs) with that table. The session provides operation control and heartbeat at addresses 10 and 18.
@@ -57,7 +92,7 @@ Add [timestamp and configuration handlers](crates/harp-device/src/timing.rs) and
 
 ## RP2040 verification fixture
 
-The [fixture](crates/harp-fixture/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32. The [Pico firmware](boards/pico/src/main.rs) runs it over RTIC and USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. The fixture accepts an external clock on UART1 GP5. It has no nonvolatile storage or physical pulse output. Hardware qualification is pending.
+The [fixture](crates/harp-fixture/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32 and the time code baud rate at address 33. The [Pico firmware](boards/pico/src/main.rs) runs it over RTIC and USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. The fixture accepts an external clock on UART1 GP5. It has no nonvolatile storage or physical pulse output. Hardware qualification is pending.
 
 The transport returns to Standby on USB suspend, deconfiguration, or DTR drop. The RP HAL can retain an IN packet or endpoint data toggle across a close or reconfiguration. Reconnect and reset qualification on physical USB remains open.
 
