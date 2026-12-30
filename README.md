@@ -60,7 +60,7 @@ cargo build --locked --release --target thumbv6m-none-eabi
 cargo build --locked --release --target thumbv8m.main-none-eabihf --no-default-features --features rp2350
 ```
 
-See the [ATxmega build matrix](docs/src/getting-started/atxmega.md) for its pinned toolchain, supported chips, and Behavior HW2.0 fixture.
+See the [ATxmega build matrix](docs/src/getting-started/atxmega.md) for its pinned toolchain, supported chips, and fixture upload procedure.
 
 In `verification`, run `cargo fmt -- --check` and the [proofs](verification/README.md).
 
