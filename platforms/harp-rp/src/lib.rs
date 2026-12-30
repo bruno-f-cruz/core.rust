@@ -1,5 +1,8 @@
 #![no_std]
 
+#[cfg(not(any(feature = "rp2040", feature = "rp2350")))]
+compile_error!("select the chip with the `rp2040` or `rp2350` feature");
+
 use harp_device::runtime::{Action, Application, Device};
 
 #[cfg(feature = "rp2350")]

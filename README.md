@@ -2,6 +2,20 @@
 
 The two portable libraries use stable Rust 2024, require no allocator and forbid unsafe code. `harp-protocol` owns wire encoding and decoding. `harp-device` dispatches fixed-size reads and writes to [typed register handlers](crates/harp-device/src/lib.rs).
 
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `crates/` | The portable core. It has no chip, board or operating system code. `harp-fixture` is a test device shared by the targets below. |
+| `platforms/` | One library per target family, with its drivers. It has no `main` and leaves the pins to its user. `harp-rp` covers the RP2040 and RP2350. |
+| `boards/` | Complete firmware for one board. It has the `main`, picks the pins and priorities and runs a device. `pico` runs the test device and is a working example. |
+| `tools/` | Programs that run on a computer. |
+| `verification/` | Kani proofs of the core. |
+
+A device is a program like those in `boards/`, usually in its own repository. It depends on the core and one platform. The core never depends on a platform. Each platform and board is a separate Cargo workspace, since they build for different targets.
+
+`harp-rp` has no default chip. Select one with its `rp2040` or `rp2350` feature.
+
 ## Building a device
 
 Implement [Application](crates/harp-device/src/runtime.rs) and define the register table with `device_registers!`. The [RP platform](platforms/harp-rp/src/lib.rs) supplies the USB driver, an optional UART1 clock receiver, an optional clock output and an optional time code output. The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) demonstrates what generated bindings could look like. Its bindings are hand-written for API evaluation.
@@ -122,6 +136,15 @@ cargo test --locked
 cargo doc --locked --no-deps
 cargo check --locked --no-default-features --target thumbv6m-none-eabi
 cargo check --locked --no-default-features --target thumbv8m.main-none-eabihf
+```
+
+CI rejects any formatting difference and any Clippy warning. The root commands above do not cover the platforms, which are separate workspaces. Lint `harp-rp` for both chips from its own folder.
+
+```sh
+cd platforms/harp-rp
+cargo fmt -- --check
+cargo clippy --locked --target thumbv6m-none-eabi --features rp2040 -- -D warnings
+cargo clippy --locked --target thumbv8m.main-none-eabihf --features rp2350 -- -D warnings
 ```
 
 Include tests, applicable protocol clauses and any unverified behavior in each PR.

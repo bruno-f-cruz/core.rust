@@ -19,7 +19,7 @@ Baseline: protocol `deef545ebda9ee9eddcfc15d100a410a2f8a3928`; Toolkit `305c3452
 
 ## Wire cases
 
-[frames.tsv](../tests/fixtures/frames.tsv) stores one case name and one contiguous hexadecimal frame per tab-separated row. All cases use BinaryProtocol-8bit.md sections Length, Port, PayloadType and Checksum. Replies and events also exercise Timestamp. Device.md sections below describe intended semantics. Codec tests alone establish no device behavior.
+[wire.rs](../crates/harp-protocol/tests/wire.rs) lists one case name and one complete frame per row. All cases use BinaryProtocol-8bit.md sections Length, Port, PayloadType and Checksum. Replies and events also exercise Timestamp. Device.md sections below describe intended semantics. Codec tests alone establish no device behavior.
 
 | Case | Preconditions and clause | Expected effect |
 | --- | --- | --- |

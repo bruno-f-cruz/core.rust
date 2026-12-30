@@ -8,7 +8,8 @@ publish = false
 resolver = "3"
 
 [features]
-default = ["rp2040"]
+# Select exactly one chip.
+default = []
 rp2040 = ["dep:rp2040-hal"]
 rp2350 = ["dep:rp235x-hal"]
 
