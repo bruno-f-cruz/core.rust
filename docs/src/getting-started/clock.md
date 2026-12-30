@@ -20,7 +20,7 @@ Call `on_interrupt` on the output from the interrupt of the alarm, at higher pri
 | 1 | `TIMER_IRQ_1` | `TIMER0_IRQ_1` |
 | 2 | `TIMER_IRQ_2` | `TIMER0_IRQ_2` |
 
-Also poll `UsbTransport` at least every 10 ms, since that supplies the next message to send. The [Pico example](https://github.com/bruno-f-cruz/rust-core/blob/main/examples/pico/src/main.rs) shows the complete wiring. Build it with its `clock-output` feature to generate the clock on GP8.
+Also poll `UsbTransport` at least every 10 ms, since that supplies the next message to send. The [Pico example](https://github.com/bruno-f-cruz/core.rust/blob/main/examples/pico/src/main.rs) shows the complete wiring. Build it with its `clock-output` feature to generate the clock on GP8.
 
 - **Generate** sends the device's own time. The device ignores the clock input and always reports that it is synchronized.
 - **Repeat** copies the clock input to the output within about 1 us, including any noise on it.

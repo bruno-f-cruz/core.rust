@@ -8,8 +8,8 @@ Install [stable Rust](https://rustup.rs) and create a program with `cargo new pu
 
 ```toml
 [dependencies]
-harp-device = { git = "https://github.com/bruno-f-cruz/rust-core" }
-harp-linux = { git = "https://github.com/bruno-f-cruz/rust-core" }
+harp-device = { git = "https://github.com/bruno-f-cruz/core.rust" }
+harp-linux = { git = "https://github.com/bruno-f-cruz/core.rust" }
 ```
 
 `Cargo.lock` records the commit you get. Commit that file, since the API can still change.

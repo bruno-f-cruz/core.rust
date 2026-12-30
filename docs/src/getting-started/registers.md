@@ -3,7 +3,7 @@
 This article extends the [first device](installation.md) with a register that rejects bad values and with events that are sent every 10 ms. It also needs the `harp-protocol` crate:
 
 ```toml
-harp-protocol = { git = "https://github.com/bruno-f-cruz/rust-core" }
+harp-protocol = { git = "https://github.com/bruno-f-cruz/core.rust" }
 ```
 
 ## Registers

@@ -25,5 +25,5 @@ The examples are programs, so they have no API pages.
 
 | Program | Article |
 | --- | --- |
-| [pico](https://github.com/bruno-f-cruz/rust-core/blob/main/examples/pico/src/main.rs) | [Run a device on a Pico](getting-started/pico.md) |
-| [virtual](https://github.com/bruno-f-cruz/rust-core/blob/main/examples/virtual/src/main.rs) | [Run a device on Linux](getting-started/linux.md) |
+| [pico](https://github.com/bruno-f-cruz/core.rust/blob/main/examples/pico/src/main.rs) | [Run a device on a Pico](getting-started/pico.md) |
+| [virtual](https://github.com/bruno-f-cruz/core.rust/blob/main/examples/virtual/src/main.rs) | [Run a device on Linux](getting-started/linux.md) |

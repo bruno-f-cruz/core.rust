@@ -4,5 +4,5 @@ This crate encodes and decodes Harp messages. It is `no_std`, needs no allocator
 
 ```toml
 [dependencies]
-harp-protocol = { git = "https://github.com/bruno-f-cruz/rust-core" }
+harp-protocol = { git = "https://github.com/bruno-f-cruz/core.rust" }
 ```

@@ -4,5 +4,5 @@ This crate implements the behavior of a Harp device: registers, events, operatio
 
 ```toml
 [dependencies]
-harp-device = { git = "https://github.com/bruno-f-cruz/rust-core" }
+harp-device = { git = "https://github.com/bruno-f-cruz/core.rust" }
 ```

@@ -20,12 +20,12 @@
       "template"
     ],
     "globalMetadata": {
-      "_appName": "Rust Core",
-      "_appTitle": "Harp Rust Core",
+      "_appName": "core.rust",
+      "_appTitle": "core.rust",
       "_appFooter": "&copy; Bruno F. Cruz. Made with <a href=\"https://dotnet.github.io/docfx\">docfx</a>",
       "_enableSearch": true,
       "_gitContribute": {
-        "repo": "https://github.com/bruno-f-cruz/rust-core",
+        "repo": "https://github.com/bruno-f-cruz/core.rust",
         "branch": "main"
       }
     }

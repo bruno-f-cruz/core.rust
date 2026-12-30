@@ -14,7 +14,7 @@ This snippet uses the imports of the [clock output](clock.md#generate-or-repeat-
 
 Call `on_interrupt` on it from the interrupt of the alarm. Its priority must be higher than that of the task that owns the device, and lower than that of the clock input and output. Poll `UsbTransport` at least every 10 ms. Every 200 us is better, so that a clock correction applies before the next second.
 
-The [Pico example](https://github.com/bruno-f-cruz/rust-core/blob/main/examples/pico/src/main.rs) shows the complete wiring. Build it with its `time-code` feature to send on GP9.
+The [Pico example](https://github.com/bruno-f-cruz/core.rust/blob/main/examples/pico/src/main.rs) shows the complete wiring. Build it with its `time-code` feature to send on GP9.
 
 Each packet starts at the beginning of the second it encodes. The output follows the device's time whether or not the device is synchronized.
 
