@@ -14,7 +14,16 @@ cd "$(dirname "$0")"
 export HARP_ATXMEGA_MCU="$mcu"
 export CARGO_TARGET_AVR_NONE_RUSTFLAGS="-Ctarget-cpu=$mcu -Clinker=avr-gcc -Clink-arg=-Wl,--relax,--defsym=__TEXT_REGION_LENGTH__=$app_flash"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target/$mcu}"
-cargo +nightly build --locked --release -Zbuild-std=core --target avr-none "$@"
+case "$mcu" in
+    atxmega128a4u|atxmega128a1u)
+        # LLVM 23 misaddresses incoming stack arguments on three-byte-PC AVR.
+        # ThinLTO avoids the argument promotion that triggered it in the fixture.
+        export CARGO_PROFILE_RELEASE_LTO=thin
+        cargo +nightly rustc --locked --release -Zbuild-std=core --target avr-none "$@" -- --emit=llvm-ir,link
+        python3 check-stack-args.py "$CARGO_TARGET_DIR"
+        ;;
+    *) cargo +nightly build --locked --release -Zbuild-std=core --target avr-none "$@" ;;
+esac
 elf="$CARGO_TARGET_DIR/avr-none/release/harp-atxmega-fixture.elf"
 avr-size -A "$elf"
 flash_used=$(avr-size -A "$elf" | awk '$1 == ".text" || $1 == ".data" { sum += $2 } END { print sum }')

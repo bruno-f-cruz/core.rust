@@ -6,7 +6,7 @@ The platform starts on a 32 MHz external oscillator connected to XTAL1. It uses 
 
 ## Build
 
-Install AVR GCC, AVR libc and AVR binutils (Debian/Ubuntu packages `gcc-avr`, `avr-libc` and `binutils-avr`). Rust uses the nightly `avr-none` target and builds `core` for the selected CPU.
+Install AVR GCC, AVR libc and AVR binutils (Debian/Ubuntu packages `gcc-avr`, `avr-libc` and `binutils-avr`). Rust uses the nightly `avr-none` target and builds `core` for the selected CPU. Builds for the 128 KiB variants also require Python 3.8 or later for the compiler check.
 
 ```sh
 rustup toolchain install nightly --profile minimal --component rust-src
@@ -18,6 +18,8 @@ CARGO_TARGET_DIR=target/behavior-hw2 examples/atxmega/build.sh atxmega128a1u --f
 ```
 
 The script prints section sizes and places `harp-atxmega-fixture.hex` beside the ELF under `examples/atxmega/target/<mcu>/avr-none/release/`. The explicit `CARGO_TARGET_DIR` in the Behavior build gives that board profile its own output directory under `examples/atxmega/`. The HEX contains application flash sections only. Save the image hash and board profile together.
+
+On ATxmega128A4U and ATxmega128A1U, the CPU pushes a three-byte return address. LLVM 23 misreads incoming stack arguments on those devices. The fixture uses ThinLTO to avoid the full-LTO argument promotion that exposed the bug, and the build checks optimized Rust function signatures against AVR's 18-byte argument register budget. Keep this check when changing the fixture or toolchain. Applications using the platform crate directly need a compiler with the upstream fix or an equivalent check of their complete application. [LLVM AVR stack argument defect](https://github.com/llvm/llvm-project/issues/240184)
 
 ## Pin assignments
 

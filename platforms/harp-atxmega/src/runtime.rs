@@ -9,7 +9,7 @@ use harp_device::{sync::ClockFrame, timing::ClockRole};
 
 unsafe extern "C" {
     fn harp_avr_init();
-    fn harp_avr_now() -> u64;
+    fn harp_avr_now(result: *mut u64);
     fn harp_avr_sync_read(now: *mut u64) -> i16;
     fn harp_avr_host_read() -> i16;
     fn harp_avr_host_ready() -> u8;
@@ -22,11 +22,11 @@ unsafe extern "C" {
     #[cfg(feature = "clock-output")]
     fn harp_avr_clock_cancel();
     #[cfg(feature = "clock-output")]
-    fn harp_avr_clock_arm(start_us: u64, bytes: *const u8) -> u8;
+    fn harp_avr_clock_arm(start_us: *const u64, bytes: *const u8) -> u8;
     #[cfg(feature = "time-code")]
     fn harp_avr_code_cancel();
     #[cfg(feature = "time-code")]
-    fn harp_avr_code_arm(start_us: u64, second: u32, baud: u16) -> u8;
+    fn harp_avr_code_arm(start_us: *const u64, second: u32, baud: u16) -> u8;
 }
 
 #[derive(Default)]
@@ -82,7 +82,7 @@ impl Outputs {
         {
             // SAFETY: The peripheral copies all six bytes before returning.
             self.clock_armed =
-                unsafe { harp_avr_clock_arm(clock.start_us, clock.bytes.as_ptr()) != 0 };
+                unsafe { harp_avr_clock_arm(&clock.start_us, clock.bytes.as_ptr()) != 0 };
         }
         #[cfg(feature = "time-code")]
         if let Some(code) = self.code
@@ -93,7 +93,7 @@ impl Outputs {
             // peripheral updates its compare register with interrupts masked.
             self.code_armed = unsafe {
                 harp_avr_code_arm(
-                    code.start_us,
+                    &code.start_us,
                     code.second,
                     crate::baud::divisor(code.baud_rate),
                 ) != 0
@@ -227,8 +227,11 @@ pub fn run<A: Application, const N: usize>(
 }
 
 fn now_us() -> u64 {
-    // SAFETY: The shim handles timer overflow and interrupt synchronization.
-    unsafe { harp_avr_now() }
+    let mut result = 0;
+    // SAFETY: The out pointer is writable for one u64. Both toolchains
+    // exchange the counter through memory.
+    unsafe { harp_avr_now(&mut result) };
+    result
 }
 
 fn copy_frame(frame: Option<&[u8]>, reply: &mut [u8]) -> Option<usize> {

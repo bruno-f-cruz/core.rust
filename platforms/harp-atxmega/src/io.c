@@ -98,13 +98,13 @@ static uint64_t now_locked(void)
     return epoch + (count >> 2);
 }
 
-uint64_t harp_avr_now(void)
+void harp_avr_now(uint64_t *result)
 {
     uint64_t now;
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
         now = now_locked();
     }
-    return now;
+    *result = now;
 }
 
 struct sync_byte {
@@ -278,8 +278,9 @@ void harp_avr_clock_cancel(void)
     }
 }
 
-uint8_t harp_avr_clock_arm(uint64_t start_us, const uint8_t *bytes)
+uint8_t harp_avr_clock_arm(const uint64_t *deadline, const uint8_t *bytes)
 {
+    const uint64_t start_us = *deadline;
     bool armed = false;
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
         TCC1.INTCTRLB &= ~TC1_CCAINTLVL_gm;
@@ -326,8 +327,9 @@ void harp_avr_code_cancel(void)
     }
 }
 
-uint8_t harp_avr_code_arm(uint64_t start_us, uint32_t second, uint16_t baud)
+uint8_t harp_avr_code_arm(const uint64_t *deadline, uint32_t second, uint16_t baud)
 {
+    const uint64_t start_us = *deadline;
     bool armed = false;
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
         const uint64_t delay = start_us - now_locked();
