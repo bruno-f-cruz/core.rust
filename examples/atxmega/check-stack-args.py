@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Reject AVR stack arguments in the fixture's optimized Rust LLVM IR."""
+"""Reject stack arguments in the ATxmega fixture's optimized Rust LLVM IR.
+
+LLVM's AVR backend can read stack arguments one byte early on devices with a
+three-byte program counter. See https://github.com/llvm/llvm-project/issues/240184.
+Remove this checker and its build.sh invocation once the pinned compiler includes
+the fix from https://github.com/llvm/llvm-project/pull/241823 and the previously
+failing hardware case passes without ThinLTO.
+"""
 
 from pathlib import Path
 import re
