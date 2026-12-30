@@ -1,0 +1,25 @@
+[package]
+name = "harp-atxmega-fixture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[features]
+behavior-hw2 = ["harp-atxmega/behavior-hw2"]
+clock-output = ["harp-atxmega/clock-output"]
+time-code = ["harp-atxmega/time-code"]
+
+[dependencies]
+harp-atxmega = { path = "../../platforms/harp-atxmega" }
+harp-device = { path = "../../crates/harp-device" }
+harp-fixture = { path = "../../crates/harp-fixture" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

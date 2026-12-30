@@ -8,6 +8,7 @@ use std::time::Duration;
 use serialport::{SerialPort, TTYPort};
 
 const READ_NAME: [u8; 6] = [1, 4, 12, 255, 1, 17];
+const FIXTURE_NAME_PAYLOAD: &[u8; 25] = b"core.rust.fixture\0\0\0\0\0\0\0\0";
 const ENTER_BOOTLOADER: [u8; 7] = [2, 5, 11, 255, 1, 32, 50];
 
 /// Start the program and return the path it reports.
@@ -21,7 +22,7 @@ fn start(args: &[&str]) -> (Child, String) {
     BufReader::new(child.stderr.as_mut().unwrap())
         .read_line(&mut line)
         .unwrap();
-    let path = line.trim().strip_prefix("Harp Pico listening on ");
+    let path = line.trim().strip_prefix("core.rust.fixture listening on ");
     (child, path.expect(&line).into())
 }
 
@@ -56,7 +57,7 @@ fn a_virtual_port_replies_before_the_bootloader_exit() {
     let (mut child, path) = start(&[]);
     let mut client = TTYPort::open(&serialport::new(path, 115_200)).unwrap();
     let name = request(&mut client, &READ_NAME, 37);
-    assert_eq!(&name[11..20], b"Harp Pico");
+    assert_eq!(&name[11..36], FIXTURE_NAME_PAYLOAD);
     let reply = request(&mut client, &ENTER_BOOTLOADER, 13);
     assert_eq!(reply[..5], [2, 11, 11, 255, 0x11]);
     assert!(child.wait().unwrap().success());
@@ -69,7 +70,7 @@ fn an_existing_port_is_served() {
     let (mut child, reported) = start(&["--port", &path]);
     assert_eq!(reported, path);
     let name = request(&mut client, &READ_NAME, 37);
-    assert_eq!(&name[11..20], b"Harp Pico");
+    assert_eq!(&name[11..36], FIXTURE_NAME_PAYLOAD);
     child.kill().unwrap();
     child.wait().unwrap();
 }

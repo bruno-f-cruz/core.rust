@@ -4,6 +4,8 @@ Harp devices share a clock signal so that their timestamps agree. With `harp-rp`
 
 The pins carry 3.3 V logic levels. Add the driver or isolator that your clock connector needs.
 
+For ATxmega clock input and optional output wiring, see the [ATxmega guide](atxmega.md).
+
 ## Generate or repeat a clock
 
 The output is optional. A device has one only if you create a `ClockOutput`. It needs one state machine of a PIO block, one timer alarm and any of GPIO0 to GPIO31. This function puts it on GPIO8 of an RP2040:

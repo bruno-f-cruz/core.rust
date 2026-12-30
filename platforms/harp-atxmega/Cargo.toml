@@ -1,0 +1,17 @@
+[package]
+name = "harp-atxmega"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[features]
+behavior-hw2 = []
+clock-output = []
+time-code = []
+
+[dependencies]
+harp-device = { path = "../../crates/harp-device" }
+harp-protocol = { path = "../../crates/harp-protocol" }
