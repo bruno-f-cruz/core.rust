@@ -40,7 +40,7 @@ Use a dedicated original Raspberry Pi Pico with nothing connected to its pins. F
 3. Copy the UF2 file to that drive. The board restarts as a serial port.
 4. Open the port in a Harp client. The client must assert DTR, as Harp.Toolkit does. This is a real port, so do not use the adapter for virtual ports.
 
-To test the board, follow [First RP board](../verification/verify.md#first-rp-board). Verify writes device state, so run it only on an isolated test board.
+To test the board, run [Harp.Toolkit Verify](../verification/verify.md#on-a-board). Verify writes registers, so run it only on an isolated test board.
 
 ## Write your own firmware
 

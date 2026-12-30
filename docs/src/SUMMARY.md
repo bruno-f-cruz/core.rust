@@ -19,5 +19,4 @@
 # Verification
 
 - [Harp.Toolkit Verify](verification/verify.md)
-- [Verify coverage](verification/coverage.md)
 - [Codec and dispatch proofs](verification/proofs.md)
