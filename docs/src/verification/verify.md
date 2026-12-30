@@ -27,6 +27,8 @@ dotnet tool run harp.toolkit -- verify --port /dev/ttyACM0 --prerelease --report
 
 `--prerelease` adds the checks for version 2 of the protocol.
 
+For the Behavior HW2.0 fixture, see the [ATxmega bench procedure and results](../getting-started/atxmega.md#bench-verification).
+
 ## Expected result
 
 One check fails: `CheckWhoAmI`, because the test device has no assigned WhoAmI and reports 0. Checks that need extra hardware or metadata are skipped.

@@ -12,9 +12,6 @@ behavior-hw2 = []
 clock-output = []
 time-code = []
 
-[target.'cfg(target_arch = "avr")'.dependencies]
+[dependencies]
 harp-device = { path = "../../crates/harp-device" }
 harp-protocol = { path = "../../crates/harp-protocol" }
-
-[dev-dependencies]
-harp-device = { path = "../../crates/harp-device" }

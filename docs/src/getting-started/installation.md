@@ -48,4 +48,4 @@ The reply starts with `01 0c 00 ff 12`. Press Ctrl+C to stop the device.
 
 - [Add registers and events](registers.md).
 - [Learn more about virtual devices](linux.md), including which clients need an adapter.
-- [Move to a Pico](pico.md).
+- [Move to a Pico](pico.md) or [build for ATxmega](atxmega.md).

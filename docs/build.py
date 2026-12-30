@@ -39,6 +39,7 @@ def build():
     for manifest, *options in (
         ["Cargo.toml"],
         ["platforms/harp-linux/Cargo.toml"],
+        ["platforms/harp-atxmega/Cargo.toml"],
         ["platforms/harp-rp/Cargo.toml", "--features", "rp2040", "--target", CHIP_TARGET],
     ):
         subprocess.run(

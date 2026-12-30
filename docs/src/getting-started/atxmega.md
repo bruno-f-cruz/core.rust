@@ -53,7 +53,7 @@ python -m pip install pyserial
 python examples/atxmega/probe-loader.py COM3
 ```
 
-Toolkit derives compatibility metadata from the HEX filename and the running device's registers. Its reset tests can clear a custom device name, so record the name before Verify if you need to restore it. Rename a copy of the dedicated Behavior fixture using the documented convention for the confirmed assembly, for example `Behavior-fw0.1-harp2.0-hw2.0-ass0.hex` for assembly 0. The generic MCU images lack the Behavior pin profile.
+Toolkit derives compatibility metadata from the HEX filename and the running device's registers. An update or Toolkit's reset tests can clear a custom device name. Record the name before updating or running Verify if you need to restore it. Rename a copy of the dedicated Behavior fixture using the documented convention for the confirmed assembly, for example `Behavior-fw0.1-harp2.0-hw2.0-ass0.hex` for assembly 0. The generic MCU images lack the Behavior pin profile.
 
 Toolkit 0.6.2's `update --force` bypasses the compatibility check even when the running application answers. Confirm the exact board, assembly and image before using it. Toolkit can request bootloader entry from a responsive application over USB without a manual reset. When the application is silent, start the recovery during the loader startup window or while the loader is in persistent programming mode. [Harp Toolkit firmware updates](https://harp-tech.org/toolkit/articles/update.html)
 
@@ -68,7 +68,7 @@ dotnet tool restore
 dotnet tool run harp.toolkit -- verify --port COM3 --prerelease --report atxmega.html
 ```
 
-Confirm the identity, scratch register round trip, heartbeat, external clock alignment, and reboot. On a generic build with optional outputs, measure generation lead time, repeat edge delay and Time Code start time with an analyzer. Test firmware-update entry after verifying the recovery image and access to the resident loader. Record MCU and board assembly, firmware hash, toolkit report and analyzer traces. See the [qualification procedure](verify.md) for interpretation of candidate-profile results.
+Confirm the identity, scratch register round trip, heartbeat, external clock alignment, and reboot. On a generic build with optional outputs, measure generation lead time, repeat edge delay and Time Code start time with an analyzer. Test firmware-update entry after verifying the recovery image and access to the resident loader. Record MCU and board assembly, firmware hash, toolkit report and analyzer traces. See the [qualification procedure](../verification/verify.md) for interpretation of candidate-profile results.
 
 ### Behavior HW2.0 assembly 0 results
 
@@ -77,3 +77,7 @@ Confirm the identity, scratch register round trip, heartbeat, external clock ali
 - Toolkit 0.6.2 prerelease verification recorded 48 passes, one expected rejection of the fixture's unallocated WhoAmI value (0), and four skips in metadata and clock coverage.
 
 CI builds the generic and output-enabled firmware for all four MCUs and the dedicated Behavior HW2.0 image. External synchronization and optional output timing still require physical measurements.
+
+### USB troubleshooting
+
+To check heartbeat output, write U8 `0x05` to register 10 (`R_OPERATION_CTRL`). This selects Active mode with heartbeat enabled. If the device is muted, write U8 `0x04` to select unmuted Standby with heartbeat enabled. A device that was muted may suppress this write's acknowledgement. Retry a register read to confirm replies are enabled.

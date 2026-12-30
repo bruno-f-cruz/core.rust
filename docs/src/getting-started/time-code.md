@@ -4,6 +4,8 @@ The [Harp Time Code](https://github.com/harp-tech/protocol/blob/main/TimeCode.md
 
 The pin carries 3.3 V logic levels, not RS-232.
 
+For the optional USART output on ATxmega development boards, see the [ATxmega pin assignments](atxmega.md#pin-assignments).
+
 ## Add the output
 
 The output is optional. It needs one PIO state machine, one timer alarm and any of GPIO0 to GPIO31. It can share a PIO block with the clock output.
