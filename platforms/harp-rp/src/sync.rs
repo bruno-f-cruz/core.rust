@@ -18,7 +18,7 @@ static CAPTURE: Mutex<Cell<Option<(u64, u32)>>> = Mutex::new(Cell::new(None));
 /// UART1 receiver for Harp clock time codes, by default on GPIO5.
 pub struct Receiver<I: PinId = Gpio5> {
     uart: pac::UART1,
-    _pin: Pin<I, FunctionUart, PullUp>,
+    pin: Pin<I, FunctionUart, PullUp>,
     decoder: Decoder,
 }
 
@@ -27,7 +27,7 @@ where
     I: PinId + ValidFunction<FunctionUart>,
     Pin<I, FunctionUart, PullUp>: ValidPinRx<pac::UART1>,
 {
-    /// Configure a UART1 RX pin, such as GPIO5 or GPIO9, for reception at 100 kbaud, 8N1.
+    /// Configure GPIO5, GPIO9, GPIO21 or GPIO25 and UART1 for reception at 100 kbaud, 8N1.
     ///
     /// Bind UART1_IRQ to [`Self::on_interrupt`] at high priority. Initialize
     /// the hardware timer at 1 MHz before enabling the interrupt.
@@ -70,7 +70,7 @@ where
 
         Self {
             uart,
-            _pin: pin,
+            pin,
             decoder: Decoder::new(),
         }
     }
@@ -100,6 +100,13 @@ where
         };
         critical_section::with(|cs| CAPTURE.borrow(cs).set(Some((received_us, seconds))));
         true
+    }
+}
+
+impl<I: PinId> Receiver<I> {
+    /// The GPIO number of the clock input.
+    pub(crate) fn pin_number(&self) -> u8 {
+        self.pin.id().num
     }
 }
 

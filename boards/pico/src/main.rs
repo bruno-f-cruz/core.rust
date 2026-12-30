@@ -89,6 +89,7 @@ macro_rules! firmware {
                     Some(ClockOutput::new(
                         &mut device,
                         ClockRole::Generate,
+                        &sync,
                         &mut pio,
                         sm0,
                         pins.gpio8,

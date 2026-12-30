@@ -28,6 +28,7 @@ let (mut pio, sm0, _, _, _) = p.PIO0.split(&mut p.RESETS);
 let clock_output = ClockOutput::new(
     &mut device,
     ClockRole::Off, // or Generate or Repeat at power-up
+    &sync, // the SyncReceiver, whose pin a repeater copies
     &mut pio,
     sm0,
     pins.gpio8,
@@ -38,9 +39,9 @@ let clock_output = ClockOutput::new(
 
 Call `clock_output.on_interrupt()` from the alarm's interrupt, at higher priority than the task that owns the device. The [Pico fixture](boards/pico/src/main.rs) shows the complete wiring with its `clock-output` feature, which generates the clock on GP8.
 
-The controller selects the role through `R_CLOCK_CONFIG`. `CLK_GEN` sends the device's own time, ignores the clock input and always reports synchronized. `CLK_REP` sends the device's time while it follows the clock input and stops when that input is lost. It regenerates each frame rather than copying the input signal. Writing neither bit turns the output off, including a write that only changes the lock.
+The controller selects the role through `R_CLOCK_CONFIG`. `CLK_GEN` sends the device's own time, ignores the clock input and always reports synchronized. `CLK_REP` copies the clock input to the output within about 1 us, including any noise on it. Writing neither bit turns the output off, including a write that only changes the lock.
 
-The pin carries 3.3 V logic levels. Add the driver or isolator that your clock connector needs. `SyncReceiver` accepts any UART1 RX pin, such as GPIO5 or GPIO9.
+The pin carries 3.3 V logic levels. Add the driver or isolator that your clock connector needs. `SyncReceiver` accepts GPIO5, GPIO9, GPIO21 or GPIO25.
 
 ### Sending the Harp Time Code
 
