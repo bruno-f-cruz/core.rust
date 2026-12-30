@@ -2,5 +2,6 @@
 /verification/target/
 /.worktrees/
 *.pdb
-/boards/*/target/
+/examples/*/target/
+/platforms/*/target/
 /tools/harp-host/target/

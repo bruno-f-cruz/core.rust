@@ -1,18 +1,58 @@
 use harp_protocol::decode_prefix;
 use harp_protocol::{Error, MAX_FRAME_LEN, MessageKind, PayloadType, Timestamp, Value};
 
-const CASES: &str = include_str!("../../../tests/fixtures/frames.tsv");
+// Written out by hand from the protocol, independently of this crate's encoder.
+const CASES: [(&str, &[u8]); 8] = [
+    ("read_whoami", &[0x01, 0x04, 0x00, 0xff, 0x02, 0x06]),
+    ("write_active", &[0x02, 0x05, 0x0a, 0xff, 0x01, 0xe5, 0xf6]),
+    (
+        "active_reply",
+        &[
+            0x02, 0x0b, 0x0a, 0xff, 0x11, 0x0e, 0x00, 0x00, 0x00, 0x01, 0x00, 0xe5, 0x1b,
+        ],
+    ),
+    (
+        "heartbeat",
+        &[
+            0x03, 0x0c, 0x12, 0xff, 0x12, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x43,
+        ],
+    ),
+    (
+        "forbidden_read_typed",
+        &[
+            0x09, 0x0a, 0x2a, 0xff, 0x11, 0x0e, 0x00, 0x00, 0x00, 0x01, 0x00, 0x5c,
+        ],
+    ),
+    (
+        "forbidden_read_timestamp_only",
+        &[
+            0x09, 0x0a, 0x2a, 0xff, 0x10, 0x0e, 0x00, 0x00, 0x00, 0x01, 0x00, 0x5b,
+        ],
+    ),
+    (
+        "signed_array",
+        &[
+            0x03, 0x10, 0x2c, 0xff, 0x92, 0x78, 0x2a, 0x00, 0x00, 0x74, 0x5a, 0x01, 0x00, 0x00,
+            0x00, 0x02, 0x00, 0x43,
+        ],
+    ),
+    ("max_u8", &MAX_U8),
+];
+
+/// The longest frame: 251 zero bytes after the header.
+const MAX_U8: [u8; 257] = {
+    let mut frame = [0; 257];
+    let mut i = 0;
+    while i < 5 {
+        frame[i] = [0x03, 0xff, 0x20, 0xff, 0x01][i];
+        i += 1;
+    }
+    frame[256] = 0x22;
+    frame
+};
 
 fn fixtures() -> impl Iterator<Item = (&'static str, Vec<u8>)> {
-    CASES.lines().map(|line| {
-        let (name, hex) = line.split_once('\t').unwrap();
-        assert!(hex.is_ascii() && hex.len().is_multiple_of(2));
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect();
-        (name, bytes)
-    })
+    CASES.iter().map(|(name, bytes)| (*name, bytes.to_vec()))
 }
 
 #[test]

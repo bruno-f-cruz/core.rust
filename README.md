@@ -2,6 +2,20 @@
 
 The two portable libraries use stable Rust 2024, require no allocator and forbid unsafe code. `harp-protocol` owns wire encoding and decoding. `harp-device` dispatches fixed-size reads and writes to [typed register handlers](crates/harp-device/src/lib.rs).
 
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `crates/` | The portable core. It has no chip, board or operating system code. `harp-fixture` is a test device shared by the targets below. |
+| `platforms/` | One library per target family, with its drivers. It has no `main` and leaves the pins to its user. `harp-rp` covers the RP2040 and RP2350. |
+| `examples/` | Complete programs that use a platform. Each has a `main`, picks the pins and priorities and runs a device. `pico` runs the test device and is also used to test the core on hardware. |
+| `tools/` | Programs that run on a computer. |
+| `verification/` | Kani proofs of the core. |
+
+A real device is a program like these examples, in its own repository. It depends on the core and one platform. The core never depends on a platform. Each platform and example is a separate Cargo workspace, since they build for different targets.
+
+`harp-rp` has no default chip. Select one with its `rp2040` or `rp2350` feature.
+
 ## Building a device
 
 Implement [Application](crates/harp-device/src/runtime.rs) and define the register table with `device_registers!`. The [RP platform](platforms/harp-rp/src/lib.rs) supplies the USB driver, an optional UART1 clock receiver, an optional clock output and an optional time code output. The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) demonstrates what generated bindings could look like. Its bindings are hand-written for API evaluation.
@@ -37,7 +51,7 @@ let clock_output = ClockOutput::new(
 );
 ```
 
-Call `clock_output.on_interrupt()` from the alarm's interrupt, at higher priority than the task that owns the device. The [Pico fixture](boards/pico/src/main.rs) shows the complete wiring with its `clock-output` feature, which generates the clock on GP8.
+Call `clock_output.on_interrupt()` from the alarm's interrupt, at higher priority than the task that owns the device. The [Pico fixture](examples/pico/src/main.rs) shows the complete wiring with its `clock-output` feature, which generates the clock on GP8.
 
 The controller selects the role through `R_CLOCK_CONFIG`. `CLK_GEN` sends the device's own time, ignores the clock input and always reports synchronized. `CLK_REP` copies the clock input to the output within about 1 us, including any noise on it. Writing neither bit turns the output off, including a write that only changes the lock.
 
@@ -58,7 +72,7 @@ let time_code = TimeCodeOutput::new(
 );
 ```
 
-Call `time_code.on_interrupt()` from the alarm's interrupt, at higher priority than the task that owns the device and lower priority than the clock input and output. The [Pico fixture](boards/pico/src/main.rs) shows the complete wiring with its `time-code` feature, which sends on GP9.
+Call `time_code.on_interrupt()` from the alarm's interrupt, at higher priority than the task that owns the device and lower priority than the clock input and output. The [Pico fixture](examples/pico/src/main.rs) shows the complete wiring with its `time-code` feature, which sends on GP9.
 
 Each packet starts at the beginning of the second it encodes. The output follows the device's Harp clock whether or not it is synchronized or generating.
 
@@ -92,7 +106,7 @@ Add [timestamp and configuration handlers](crates/harp-device/src/timing.rs) and
 
 ## RP2040 verification fixture
 
-The [fixture](crates/harp-fixture/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32 and the time code baud rate at address 33. The [Pico firmware](boards/pico/src/main.rs) runs it over RTIC and USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. The fixture accepts an external clock on UART1 GP5. It has no nonvolatile storage or physical pulse output. Hardware qualification is pending.
+The [fixture](crates/harp-fixture/src/lib.rs) combines the common registers with a volatile U16 scratch register at address 32 and the time code baud rate at address 33. The [Pico firmware](examples/pico/src/main.rs) runs it over RTIC and USB CDC. This development image uses an unallocated identity (0), provisional core ID RST, a zero interface hash, and development USB IDs C0DE/CAFE. It advertises the candidate 2.0.0 profile for testing. The fixture accepts an external clock on UART1 GP5. It has no nonvolatile storage or physical pulse output. Hardware qualification is pending.
 
 The transport returns to Standby on USB suspend, deconfiguration, or DTR drop. The RP HAL can retain an IN packet or endpoint data toggle across a close or reconfiguration. Reconnect and reset qualification on physical USB remains open.
 
@@ -100,9 +114,9 @@ Download the `harp-pico-rp2040` artifact from the Rust workflow for the selected
 
 ```sh
 rustup target add thumbv6m-none-eabi
-cargo build --manifest-path boards/pico/Cargo.toml --locked --release --target thumbv6m-none-eabi
+cargo build --manifest-path examples/pico/Cargo.toml --locked --release --target thumbv6m-none-eabi
 cargo install elf2uf2-rs --version 2.2.0 --locked
-elf2uf2-rs boards/pico/target/thumbv6m-none-eabi/release/harp-pico boards/pico/target/harp-pico.uf2
+elf2uf2-rs examples/pico/target/thumbv6m-none-eabi/release/harp-pico examples/pico/target/harp-pico.uf2
 ```
 
 Follow the [Toolkit Verify procedure](docs/verify.md) with a dedicated original Raspberry Pi Pico. Confirm the image digest before flashing. The RP2350 library check does not qualify this image for Pico 2.
@@ -122,6 +136,15 @@ cargo test --locked
 cargo doc --locked --no-deps
 cargo check --locked --no-default-features --target thumbv6m-none-eabi
 cargo check --locked --no-default-features --target thumbv8m.main-none-eabihf
+```
+
+CI rejects any formatting difference and any Clippy warning. The root commands above do not cover the platforms, which are separate workspaces. Lint `harp-rp` for both chips from its own folder.
+
+```sh
+cd platforms/harp-rp
+cargo fmt -- --check
+cargo clippy --locked --target thumbv6m-none-eabi --features rp2040 -- -D warnings
+cargo clippy --locked --target thumbv8m.main-none-eabihf --features rp2350 -- -D warnings
 ```
 
 Include tests, applicable protocol clauses and any unverified behavior in each PR.
