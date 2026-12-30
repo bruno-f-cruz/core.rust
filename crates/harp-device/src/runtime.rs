@@ -225,7 +225,8 @@ impl<A: Application, const N: usize> Device<A, N> {
     }
 
     /// Declare a clock output and its starting role. Call this only when the
-    /// platform sends the frames returned by [`Self::next_clock_frame`].
+    /// platform sends the frames returned by [`Self::next_clock_frame`] and
+    /// copies the clock input while the role is [`ClockRole::Repeat`].
     pub fn enable_clock_output(&mut self, role: ClockRole) {
         self.state.clock.enable_output(role);
     }
@@ -235,16 +236,13 @@ impl<A: Application, const N: usize> Device<A, N> {
         self.state.clock.role()
     }
 
-    /// Return the next frame due on the clock output, starting after `now_us`.
+    /// Return the next frame a clock generator sends, starting after `now_us`.
     ///
-    /// Returns `None` without an output, while it is off, and for a repeater
-    /// that is not synchronized. Synchronization, timestamp writes and role
-    /// changes can replace the frame, so query it again after each of them.
+    /// Returns `None` in any other role. Timestamp writes and role changes can
+    /// replace the frame, so query it again after each of them.
     pub fn next_clock_frame(&self, now_us: u64) -> Option<ClockFrame> {
-        match self.clock_role()? {
-            ClockRole::Off => return None,
-            ClockRole::Repeat if !self.synchronized(now_us) => return None,
-            ClockRole::Repeat | ClockRole::Generate => {}
+        if self.clock_role() != Some(ClockRole::Generate) {
+            return None;
         }
         // Skip the next boundary when its frame should already have started.
         let from_us = now_us.wrapping_add(sync::FRAME_LEAD_US);

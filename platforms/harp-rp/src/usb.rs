@@ -46,8 +46,9 @@ impl UsbClass<UsbBus> for Serial<'_> {
 
 /// Cooperative Harp CDC transport for a caller-owned USB bus.
 ///
-/// Poll from one task at least every 10 ms while connected. Shorter intervals
-/// reduce latency for USB transactions and scheduled Harp events.
+/// Poll from one task at least every 10 ms while connected, and always when
+/// the device has a clock output. Shorter intervals reduce latency for USB
+/// transactions and scheduled Harp events.
 /// Use periodic polling since unread OUT packets can hold the USB IRQ asserted
 /// during transmit backpressure.
 pub struct UsbTransport<'a> {
