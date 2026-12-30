@@ -1,0 +1,18 @@
+[book]
+title = "Rust Harp core"
+language = "en"
+
+[build]
+build-dir = "../target/site"
+create-missing = false
+
+[output.html]
+# The path under which GitHub Pages serves the site. Only the 404 page uses it.
+site-url = "/rust-core/"
+git-repository-url = "https://github.com/bruno-f-cruz/rust-core"
+
+[output.html.playground]
+runnable = false
+
+[output.html.print]
+enable = false

@@ -26,14 +26,9 @@ A client that is killed can leave the port locked. The device then creates a new
 
 ### Clients that need DTR
 
-Linux virtual ports (PTYs) have no modem lines, and the kernel rejects a request to set DTR with `ENOTTY`. Clients that ignore this error, such as pyserial, work as they are. The .NET `SerialPort` class fails to open the port when DTR is enabled, as Toolkit does, with "Inappropriate ioctl for device". Only the client can avoid this without root access or a kernel driver.
+Linux virtual ports have no DTR line, which Toolkit requires. The verification script therefore compiles a [small adapter](https://github.com/bruno-f-cruz/rust-core/blob/main/examples/virtual/pty-modem.c) and sets `LD_PRELOAD` for the Verify process tree only. The adapter models modem bits only on the given port when Linux returns `ENOTTY`. It does not change serial bytes or install a system driver. Never use this adapter for physical testing.
 
-The verification script therefore compiles a [small adapter](../examples/virtual/pty-modem.c) and sets `LD_PRELOAD` for the Verify process tree only. The adapter models modem bits only on the given port when Linux returns `ENOTTY`. It does not change serial bytes or install a system driver. Never use this adapter for physical testing. To run another .NET client against `/tmp/harp`:
-
-```sh
-cc -shared -fPIC -o /tmp/pty-modem.so examples/virtual/pty-modem.c
-HARP_VERIFY_PTY=/tmp/harp LD_PRELOAD=/tmp/pty-modem.so dotnet tool run harp.toolkit -- verify --port /tmp/harp --prerelease
-```
+To run Verify or another client by hand, see [Clients that need an adapter](../getting-started/linux.md#clients-that-need-an-adapter).
 
 ### Native Windows
 
