@@ -23,7 +23,7 @@ const LOCK_MASK: u8 = CLK_UNLOCK | CLK_LOCK;
 pub enum ClockRole {
     /// Send nothing.
     Off,
-    /// Send the device's Harp time while it follows an external clock.
+    /// Copy the clock input to the output.
     Repeat,
     /// Send the device's own Harp time and ignore the external clock.
     Generate,

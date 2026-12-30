@@ -232,21 +232,19 @@ fn a_receiver_of_generated_frames_matches_the_generator() {
 }
 
 #[test]
-fn repeater_sends_only_while_synchronized() {
+fn repeater_follows_the_input_and_generates_no_frames() {
     let mut device = Device::new(0);
     device.enable_clock_output(ClockRole::Repeat);
-    assert!(device.next_clock_frame(0).is_none());
     device.synchronize(100, 42);
-    assert_eq!(clock_frame(&device, 100), (1_000_682 - 1_172, 43));
-    assert!(device.next_clock_frame(2_000_099).is_some());
-    assert!(device.next_clock_frame(2_000_100).is_none());
+    assert_eq!(device.capture(682).seconds, 43);
+    assert!(device.next_clock_frame(700).is_none());
 }
 
 #[test]
 fn clock_frames_wrap_with_the_counter_and_harp_second() {
     let mut device = Device::new(u64::MAX - 999_999);
-    device.enable_clock_output(ClockRole::Repeat);
     device.synchronize(u64::MAX - 581, u32::MAX - 1);
+    device.enable_clock_output(ClockRole::Generate);
     assert_eq!(
         clock_frame(&device, u64::MAX),
         (1_000_000 - 1_172, u32::MAX)
