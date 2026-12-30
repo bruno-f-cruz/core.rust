@@ -396,6 +396,7 @@ dependencies = [
  "critical-section",
  "harp-device",
  "harp-protocol",
+ "pio",
  "rp2040-hal",
  "rp235x-hal",
  "usb-device",

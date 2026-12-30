@@ -7,10 +7,13 @@ pub use rp235x_hal as hal;
 #[cfg(feature = "rp2040")]
 pub use rp2040_hal as hal;
 
+mod clock_output;
 mod sync;
 mod usb;
 
+pub use clock_output::ClockOutput;
 pub use hal::usb::UsbBus;
+pub use harp_device::timing::ClockRole;
 pub use sync::{Receiver as SyncReceiver, now_us};
 pub use usb::UsbTransport;
 pub use usb_device::bus::UsbBusAllocator;

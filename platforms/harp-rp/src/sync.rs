@@ -8,27 +8,32 @@ use harp_device::sync::{BAUD_RATE, Decoder};
 
 use crate::hal::{
     fugit::HertzU32,
-    gpio::{Function, FunctionUart, Pin, PullType, PullUp, bank0::Gpio5},
+    gpio::{Function, FunctionUart, Pin, PinId, PullType, PullUp, ValidFunction, bank0::Gpio5},
     pac,
+    uart::ValidPinRx,
 };
 
 static CAPTURE: Mutex<Cell<Option<(u64, u32)>>> = Mutex::new(Cell::new(None));
 
-/// UART1 receiver for Harp clock time codes on GPIO5.
-pub struct Receiver {
+/// UART1 receiver for Harp clock time codes, by default on GPIO5.
+pub struct Receiver<I: PinId = Gpio5> {
     uart: pac::UART1,
-    _pin: Pin<Gpio5, FunctionUart, PullUp>,
+    pin: Pin<I, FunctionUart, PullUp>,
     decoder: Decoder,
 }
 
-impl Receiver {
-    /// Configure GPIO5 and UART1 for reception at 100 kbaud, 8N1.
+impl<I> Receiver<I>
+where
+    I: PinId + ValidFunction<FunctionUart>,
+    Pin<I, FunctionUart, PullUp>: ValidPinRx<pac::UART1>,
+{
+    /// Configure GPIO5, GPIO9, GPIO21 or GPIO25 and UART1 for reception at 100 kbaud, 8N1.
     ///
     /// Bind UART1_IRQ to [`Self::on_interrupt`] at high priority. Initialize
     /// the hardware timer at 1 MHz before enabling the interrupt.
     pub fn new<F: Function, P: PullType>(
         uart: pac::UART1,
-        pin: Pin<Gpio5, F, P>,
+        pin: Pin<I, F, P>,
         peripheral_clock: HertzU32,
         resets: &mut pac::RESETS,
     ) -> Self {
@@ -65,7 +70,7 @@ impl Receiver {
 
         Self {
             uart,
-            _pin: pin,
+            pin,
             decoder: Decoder::new(),
         }
     }
@@ -98,7 +103,14 @@ impl Receiver {
     }
 }
 
-impl Drop for Receiver {
+impl<I: PinId> Receiver<I> {
+    /// The GPIO number of the clock input.
+    pub(crate) fn pin_number(&self) -> u8 {
+        self.pin.id().num
+    }
+}
+
+impl<I: PinId> Drop for Receiver<I> {
     fn drop(&mut self) {
         self.uart.uartimsc().reset();
         self.uart
@@ -138,5 +150,6 @@ pub(crate) fn snapshot<A: Application>(device: &mut Device<A>) -> u64 {
     if let Some((received_us, seconds)) = capture {
         device.synchronize(received_us, seconds);
     }
+    crate::clock_output::publish(device, now);
     now
 }

@@ -1,10 +1,30 @@
-//! Decoder for the Harp Synchronization Clock serial input.
+//! Harp Synchronization Clock time codes: input decoder and output frames.
 
 /// Baud rate for the Harp Synchronization Clock UART (8N1).
 pub const BAUD_RATE: u32 = 100_000;
 
 // The standard sender may leave almost a second between the final two bytes.
 const MAX_BYTE_GAP_US: u64 = 1_100_000;
+
+/// The number of bytes in a time code.
+pub const FRAME_LEN: usize = 6;
+
+/// How long before the encoded second ends a contiguous frame starts. Five
+/// 100 us characters precede the final byte, which starts 672 us before it.
+pub const FRAME_LEAD_US: u64 = 5 * 100 + 672;
+
+/// A frame to send contiguously, starting at a monotonic time in microseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockFrame {
+    pub start_us: u64,
+    pub bytes: [u8; FRAME_LEN],
+}
+
+/// Encodes the second that is elapsing while the frame is sent.
+pub const fn encode(second: u32) -> [u8; FRAME_LEN] {
+    let [a, b, c, d] = second.to_le_bytes();
+    [0xAA, 0xAF, a, b, c, d]
+}
 
 /// Decodes the two-byte header and little-endian second from the clock input.
 pub struct Decoder {
@@ -69,6 +89,18 @@ mod tests {
             assert_eq!(decoder.push(byte, 200 * index as u64), None);
         }
         assert_eq!(decoder.push(0x12, 999_418), Some(0x1234_5678));
+    }
+
+    #[test]
+    fn decodes_encoded_seconds() {
+        for second in [0, 1, 0x1234_5678, 0xAFAA_AFAA, u32::MAX] {
+            let mut decoder = Decoder::new();
+            let mut decoded = encode(second)
+                .into_iter()
+                .filter_map(|byte| decoder.push(byte, 0));
+            assert_eq!(decoded.next(), Some(second));
+            assert_eq!(decoded.next(), None);
+        }
     }
 
     #[test]
