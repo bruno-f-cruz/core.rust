@@ -1,4 +1,5 @@
 use super::*;
+use harp_device::timing::ClockRole;
 use harp_protocol::{MessageKind, decode_prefix};
 
 const READ_APP: [u8; 6] = [1, 4, 32, 255, 2, 38];
@@ -179,4 +180,73 @@ fn late_sync_does_not_duplicate_a_heartbeat() {
     assert!(device.periodic(1_001_000).is_none());
     assert!(device.periodic(1_001_482).is_none());
     assert!(device.periodic(2_001_482).is_some());
+}
+
+fn clock_frame(device: &Device, now_us: u64) -> (u64, u32) {
+    let code = device.next_clock_frame(now_us).unwrap();
+    assert_eq!(code.bytes[..2], [0xAA, 0xAF]);
+    let second = u32::from_le_bytes(code.bytes[2..].try_into().unwrap());
+    (code.start_us, second)
+}
+
+#[test]
+fn devices_send_no_clock_by_default() {
+    let mut device = Device::new(0);
+    device.synchronize(100, 42);
+    assert_eq!(device.clock_role(), None);
+    assert!(device.next_clock_frame(200).is_none());
+    device.enable_clock_output(ClockRole::Off);
+    assert!(device.next_clock_frame(200).is_none());
+}
+
+#[test]
+fn generator_sends_each_elapsing_second_once() {
+    let mut device = Device::new(0);
+    device.enable_clock_output(ClockRole::Generate);
+    let start = 1_000_000 - 1_172;
+    assert_eq!(clock_frame(&device, 0), (start, 0));
+    assert_eq!(clock_frame(&device, start - 1), (start, 0));
+    assert_eq!(clock_frame(&device, start), (start + 1_000_000, 1));
+    assert_eq!(clock_frame(&device, 1_000_000), (start + 1_000_000, 1));
+
+    // External time codes are ignored and the heartbeat reports sync.
+    device.synchronize(1_000_100, 90);
+    assert_eq!(clock_frame(&device, 1_000_200), (start + 1_000_000, 1));
+    exchange(&mut device, &ACTIVE, 1_000_300);
+    let (frame, _) = decode_prefix(device.periodic(9_000_000).unwrap()).unwrap();
+    assert_eq!(frame.payload.as_bytes(), &[3, 0]);
+}
+
+#[test]
+fn a_receiver_of_generated_frames_matches_the_generator() {
+    let mut generator = Device::new(123);
+    generator.enable_clock_output(ClockRole::Generate);
+    let mut receiver = Device::new(0);
+    let (start_us, second) = clock_frame(&generator, 5_000_000);
+    // The final byte starts after five characters. Its RX interrupt is 90 us in.
+    receiver.synchronize(start_us + 500 + 90, second);
+    for now_us in [start_us + 600, start_us + 1_172, start_us + 900_000] {
+        assert_eq!(receiver.capture(now_us), generator.capture(now_us));
+    }
+}
+
+#[test]
+fn repeater_follows_the_input_and_generates_no_frames() {
+    let mut device = Device::new(0);
+    device.enable_clock_output(ClockRole::Repeat);
+    device.synchronize(100, 42);
+    assert_eq!(device.capture(682).seconds, 43);
+    assert!(device.next_clock_frame(700).is_none());
+}
+
+#[test]
+fn clock_frames_wrap_with_the_counter_and_harp_second() {
+    let mut device = Device::new(u64::MAX - 999_999);
+    device.synchronize(u64::MAX - 581, u32::MAX - 1);
+    device.enable_clock_output(ClockRole::Generate);
+    assert_eq!(
+        clock_frame(&device, u64::MAX),
+        (1_000_000 - 1_172, u32::MAX)
+    );
+    assert_eq!(clock_frame(&device, 998_828), (2_000_000 - 1_172, 0));
 }

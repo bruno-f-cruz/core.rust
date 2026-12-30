@@ -46,8 +46,9 @@ impl UsbClass<UsbBus> for Serial<'_> {
 
 /// Cooperative Harp CDC transport for a caller-owned USB bus.
 ///
-/// Poll from one task at least every 10 ms while connected. Shorter intervals
-/// reduce latency for USB transactions and scheduled Harp events.
+/// Poll from one task at least every 10 ms while connected, and always when
+/// the device has a clock output. Shorter intervals reduce latency for USB
+/// transactions and scheduled Harp events.
 /// Use periodic polling since unread OUT packets can hold the USB IRQ asserted
 /// during transmit backpressure.
 pub struct UsbTransport<'a> {
@@ -97,6 +98,9 @@ impl<'a> UsbTransport<'a> {
     /// An action is ready after the host acknowledges the reply's final
     /// packet, or immediately if the reply was muted.
     pub fn poll<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> Option<Action> {
+        // Follow the clock input and supply the outputs' next frames even when
+        // no host is connected or reading.
+        device.with(|device| sync::snapshot(device));
         let _ = self.usb.poll(&mut [&mut self.cdc]);
         let state = self.usb.state();
         if state == UsbDeviceState::Suspend || suspend_pending() {
