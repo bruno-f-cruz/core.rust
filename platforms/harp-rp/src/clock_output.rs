@@ -56,6 +56,7 @@ const COPY: u8 = 6;
 /// Starting to repeat during an input frame passes on the rest of that frame.
 ///
 /// The pin drives the logic level of a 100 kbaud, 8N1 UART and idles high.
+#[must_use = "the clock output stops when this value is dropped"]
 pub struct ClockOutput<P: PIOExt, SM: StateMachineIndex, A: Alarm> {
     tx: Tx<(P, SM)>,
     state_machine: StateMachine<(P, SM), Running>,
@@ -200,9 +201,18 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
     }
 }
 
-fn schedule(alarm: &mut impl Alarm, at_us: u64) {
-    // Wake-ups are at most 10 ms ahead, within the alarm's range.
-    let _ = alarm.schedule_at(Instant::from_ticks(at_us));
+fn schedule(alarm: &mut impl Alarm, mut at_us: u64) {
+    loop {
+        // Wake-ups are at most 10 ms ahead, within the alarm's range.
+        let _ = alarm.schedule_at(Instant::from_ticks(at_us));
+        // The alarm fires when the timer equals its target. If a delay made
+        // that time arrive while it was being set, it could otherwise stay
+        // silent until the 32-bit timer wraps after 71 minutes.
+        if now_us() < at_us || alarm.finished() {
+            return;
+        }
+        at_us = now_us() + WAKE_EARLY_US;
+    }
 }
 
 /// Make the next signal available to the interrupt.
