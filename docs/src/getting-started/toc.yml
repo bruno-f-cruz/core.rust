@@ -14,3 +14,5 @@
   href: time-code.md
 - name: Custom transport
   href: custom-transport.md
+- name: Connect over Wi-Fi
+  href: wifi.md
