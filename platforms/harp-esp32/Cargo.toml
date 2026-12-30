@@ -1,0 +1,18 @@
+[package]
+name = "harp-esp32"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[features]
+clock-output = []
+time-code = []
+
+[target.'cfg(target_arch = "riscv32")'.dependencies]
+harp-device = { path = "../../crates/harp-device" }
+harp-protocol = { path = "../../crates/harp-protocol" }
+critical-section = "1.2"
+esp-hal = { version = "=1.3.0", features = ["esp32c3", "unstable"] }

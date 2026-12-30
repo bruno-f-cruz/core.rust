@@ -1,6 +1,6 @@
 # Use a custom transport
 
-A transport moves bytes between a [`Device`](../api/harp_device/runtime/struct.Device.html) and its controller. `harp-rp` provides one for USB, [`harp-atxmega`](atxmega.md) uses the MCU UART, and `harp-linux` serves serial ports on a computer. Write your own for another link or another chip. It needs only the `harp-device` crate and a microsecond counter.
+A transport moves bytes between a [`Device`](../api/harp_device/runtime/struct.Device.html) and its controller. `harp-rp` provides one for USB, [`harp-atxmega`](atxmega.md) and [`harp-esp32`](esp32.md) use MCU UARTs, and `harp-linux` serves serial ports on a computer. Write your own for another link or another chip. It needs only the `harp-device` crate and a microsecond counter.
 
 ## The loop
 

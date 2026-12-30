@@ -8,6 +8,8 @@
   href: pico.md
 - name: Run a device on ATxmega
   href: atxmega.md
+- name: Run a device on ESP32-C3
+  href: esp32.md
 - name: Harp clock
   href: clock.md
 - name: Harp Time Code
