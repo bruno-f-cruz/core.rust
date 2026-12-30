@@ -38,7 +38,7 @@ static TIME_CODE_BAUD: Handlers<State<Scratch>, u32> = Handlers::new(
 impl Application for Scratch {
     type Message = core::convert::Infallible;
 
-    const NAME: &'static str = "Harp Pico";
+    const NAME: &'static str = "core.rust.fixture";
     const IDENTITY: Identity = Identity::new(
         0,
         Version::new(

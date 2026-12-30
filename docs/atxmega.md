@@ -1,6 +1,6 @@
 # Harp ATxmega platform
 
-`harp-atxmega` runs an `Application` using the shared Rust device runtime. The fixture has the same unallocated identity (0), volatile U16 scratch register at address 32 and U32 Time Code baud register at address 33 as the Pico fixture. Its shared test name is `Harp Pico`.
+`harp-atxmega` runs an `Application` using the shared Rust device runtime. The fixture has the same unallocated identity (0), volatile U16 scratch register at address 32 and U32 Time Code baud register at address 33 as the Pico fixture. Its shared test name is `core.rust.fixture`.
 
 The platform starts on a 32 MHz external oscillator connected to XTAL1. It uses the upstream Harp serial and clock-input pin assignments. The AVR startup files and a small peripheral shim use AVR GCC and AVR libc. The protocol, application, timestamp alignment, clock frame format and settings are shared Rust code. [Upstream ATxmega core](https://github.com/harp-tech/core.atxmega)
 
