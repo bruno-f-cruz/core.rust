@@ -1,0 +1,29 @@
+[package]
+name = "harp-pico2w-wifi"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+harp-net = { path = "../../platforms/harp-net" }
+harp-device = { path = "../../crates/harp-device" }
+harp-fixture = { path = "../../crates/harp-fixture" }
+embassy-net = { version = "0.9", features = ["tcp", "dhcpv4", "medium-ethernet"] }
+embassy-time = "0.5"
+embassy-executor = "0.10"
+static_cell = "2.1"
+embassy-rp = { version = "0.10", features = ["rp235xa", "time-driver", "critical-section-impl", "executor-thread"] }
+cortex-m-rt = "0.7"
+cortex-m = "0.7"
+cyw43 = "0.7"
+cyw43-pio = "0.10"
+panic-halt = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"

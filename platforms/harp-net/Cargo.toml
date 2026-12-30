@@ -1,0 +1,14 @@
+[package]
+name = "harp-net"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+harp-device = { path = "../../crates/harp-device" }
+harp-protocol = { path = "../../crates/harp-protocol" }
+embassy-net = { version = "0.9", features = ["tcp", "dhcpv4", "medium-ethernet"] }
+embassy-time = "0.5"

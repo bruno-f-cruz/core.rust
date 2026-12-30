@@ -72,3 +72,5 @@ python3 -m http.server -d target/site
 ```
 
 CI runs these checks and rejects formatting differences and Clippy warnings. It also builds the Pico and ATxmega examples with their optional outputs and [tests the virtual device](examples/virtual/README.md) with Harp.Toolkit.
+
+The [Wi-Fi examples](docs/src/getting-started/wifi.md) run the fixture over TCP on Pico 2 W and ESP32-C3.
