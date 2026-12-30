@@ -1,0 +1,25 @@
+[package]
+name = "harp-esp32-fixture"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[features]
+clock-output = ["harp-esp32/clock-output"]
+time-code = ["harp-esp32/time-code"]
+
+[dependencies]
+harp-esp32 = { path = "../../platforms/harp-esp32" }
+harp-device = { path = "../../crates/harp-device" }
+harp-fixture = { path = "../../crates/harp-fixture" }
+esp-hal = { version = "=1.3.0", features = ["esp32c3", "unstable"] }
+esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32c3"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"

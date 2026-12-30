@@ -2,7 +2,7 @@
 """Build the documentation website into target/site, then check its links
 and snippets. View it with `python3 -m http.server -d target/site`.
 
-Needs the .NET SDK and the thumbv6m-none-eabi Rust target.
+Needs the .NET SDK and the thumbv6m-none-eabi and riscv32imc-unknown-none-elf Rust targets.
 """
 
 from html.parser import HTMLParser
@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "target" / "site"
 TARGET = ROOT / "target" / "rustdoc"
 API = TARGET / "doc"
-CHIP_TARGET = "thumbv6m-none-eabi"
+RP_TARGET = "thumbv6m-none-eabi"
+ESP_TARGET = "riscv32imc-unknown-none-elf"
 SOURCE_URL = "https://github.com/bruno-f-cruz/core.rust/blob/main/"
 
 
@@ -27,10 +28,11 @@ def build():
     API.mkdir(parents=True)
     # Cargo writes the pages for another target to a separate folder. Send them
     # to the shared one, so that all crates link to each other.
-    chip_api = TARGET / CHIP_TARGET / "doc"
-    chip_api.parent.mkdir(exist_ok=True)
-    if not chip_api.is_symlink():
-        chip_api.symlink_to("../doc")
+    for chip_target in (RP_TARGET, ESP_TARGET):
+        chip_api = TARGET / chip_target / "doc"
+        chip_api.parent.mkdir(exist_ok=True)
+        if not chip_api.is_symlink():
+            chip_api.symlink_to("../doc")
     # The separator allows spaces in the paths.
     flags = ["-D", "warnings",
              "--extend-css", str(ROOT / "docs/rustdoc/style.css"),
@@ -40,7 +42,8 @@ def build():
         ["Cargo.toml"],
         ["platforms/harp-linux/Cargo.toml"],
         ["platforms/harp-atxmega/Cargo.toml"],
-        ["platforms/harp-rp/Cargo.toml", "--features", "rp2040", "--target", CHIP_TARGET],
+        ["platforms/harp-rp/Cargo.toml", "--features", "rp2040", "--target", RP_TARGET],
+        ["platforms/harp-esp32/Cargo.toml", "--features", "clock-output,time-code", "--target", ESP_TARGET],
     ):
         subprocess.run(
             ["cargo", "doc", "--locked", "--no-deps", "--target-dir", TARGET,

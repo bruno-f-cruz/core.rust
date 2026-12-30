@@ -27,7 +27,7 @@ dotnet tool run harp.toolkit -- verify --port /dev/ttyACM0 --prerelease --report
 
 `--prerelease` adds the checks for version 2 of the protocol.
 
-For the ATxmega fixture, see the [ATxmega bench procedure and results](../getting-started/atxmega.md#bench-verification).
+For the ATxmega fixture, see the [ATxmega bench procedure and results](../getting-started/atxmega.md#bench-verification). The [ESP32-C3 example](../getting-started/esp32.md#verify-in-qemu) can also run in Espressif QEMU.
 
 ## Expected result
 

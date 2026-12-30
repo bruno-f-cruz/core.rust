@@ -4,7 +4,7 @@ Harp devices share a clock signal so that their timestamps agree. With `harp-rp`
 
 The pins carry 3.3 V logic levels. Add the driver or isolator that your clock connector needs.
 
-For ATxmega clock input and optional output wiring, see the [ATxmega guide](atxmega.md).
+For ATxmega clock input and optional output wiring, see the [ATxmega guide](atxmega.md). For ESP32-C3, see the [clock pins and output options](esp32.md#pin-assignments).
 
 ## Generate or repeat a clock
 

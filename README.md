@@ -7,8 +7,8 @@ This repository contains Rust libraries for building [Harp](https://harp-tech.or
 | Folder | Contents |
 |---|---|
 | `crates/` | The portable core. [`harp-protocol`](crates/harp-protocol/README.md) encodes and decodes messages. [`harp-device`](crates/harp-device/README.md) implements device behavior. [`harp-fixture`](crates/harp-fixture/README.md) is a small test device. |
-| `platforms/` | One library per target family. [`harp-rp`](platforms/harp-rp/README.md) covers the RP2040 and RP2350. [`harp-atxmega`](platforms/harp-atxmega/README.md) covers the four Harp ATxmega receiver chips. [`harp-linux`](platforms/harp-linux/README.md) runs a virtual device on a computer. |
-| `examples/` | Complete programs that run the test device. [`pico`](examples/pico/README.md) and [`atxmega`](examples/atxmega/README.md) are firmware. [`virtual`](examples/virtual/README.md) runs on a computer. |
+| `platforms/` | One library per target family. [`harp-rp`](platforms/harp-rp/README.md) covers the RP2040 and RP2350. [`harp-atxmega`](platforms/harp-atxmega/README.md) covers the four Harp ATxmega receiver chips. [`harp-esp32`](platforms/harp-esp32/README.md) covers the ESP32-C3. [`harp-linux`](platforms/harp-linux/README.md) runs a virtual device on a computer. |
+| `examples/` | Complete programs that run the test device. [`pico`](examples/pico/README.md), [`atxmega`](examples/atxmega/README.md) and [`esp32`](examples/esp32/README.md) are firmware. [`virtual`](examples/virtual/README.md) runs on a computer. |
 | `verification/` | [Kani proofs](verification/README.md) of the core. |
 | `docs/` | Guides and test procedures. |
 
@@ -20,7 +20,7 @@ Install stable Rust with [rustup](https://rustup.rs), then add the components an
 
 ```sh
 rustup component add rustfmt clippy
-rustup target add thumbv6m-none-eabi thumbv8m.main-none-eabihf
+rustup target add thumbv6m-none-eabi thumbv8m.main-none-eabihf riscv32imc-unknown-none-elf
 ```
 
 Run these commands from the repository root to check the core:
@@ -62,6 +62,8 @@ cargo build --locked --release --target thumbv8m.main-none-eabihf --no-default-f
 
 See the [ATxmega build matrix](docs/src/getting-started/atxmega.md) for its pinned toolchain, supported chips, and fixture upload procedure.
 
+See the [ESP32-C3 guide](docs/src/getting-started/esp32.md) for its stable RISC-V build, UART wiring, and emulator setup.
+
 In `verification`, run `cargo fmt -- --check` and the [proofs](verification/README.md).
 
 To build the documentation website, install the .NET 8 SDK or later. Run these commands from the repository root, then open http://localhost:8000:
@@ -71,4 +73,4 @@ python3 docs/build.py
 python3 -m http.server -d target/site
 ```
 
-CI runs these checks and rejects formatting differences and Clippy warnings. It also builds the Pico and ATxmega examples with their optional outputs and [tests the virtual device](examples/virtual/README.md) with Harp.Toolkit.
+CI runs these checks and rejects formatting differences and Clippy warnings. It also builds the Pico, ATxmega and ESP32-C3 examples with their optional outputs and [tests the virtual device](examples/virtual/README.md) with Harp.Toolkit.

@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target thumbv6m-none-eabi
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target thumbv6m-none-eabi,riscv32imc-unknown-none-elf
       - name: Check the snippets
         working-directory: docs/snippets
         run: |
@@ -161,6 +161,32 @@ jobs:
           path: |
             examples/atxmega/target/${{ matrix.mcu }}/avr-none/release/harp-atxmega-fixture.hex
             examples/atxmega/target/${{ matrix.mcu }}/avr-none/release/SHA256SUMS
+          if-no-files-found: error
+
+  esp32:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/esp32
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target riscv32imc-unknown-none-elf
+      - run: |
+          cargo +stable fmt -- --check
+          cargo +stable fmt --manifest-path ../../platforms/harp-esp32/Cargo.toml -- --check
+          cargo +stable test --locked --manifest-path ../../platforms/harp-esp32/Cargo.toml
+          cargo +stable clippy --locked --target riscv32imc-unknown-none-elf --features clock-output,time-code -- -D warnings
+      - run: cargo +stable build --locked --release --target riscv32imc-unknown-none-elf --features clock-output,time-code
+      - run: cargo +stable build --locked --release --target riscv32imc-unknown-none-elf
+      - run: |
+          cd target/riscv32imc-unknown-none-elf/release
+          sha256sum harp-esp32-fixture > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harp-esp32c3
+          path: |
+            examples/esp32/target/riscv32imc-unknown-none-elf/release/harp-esp32-fixture
+            examples/esp32/target/riscv32imc-unknown-none-elf/release/SHA256SUMS
           if-no-files-found: error
 
   virtual:

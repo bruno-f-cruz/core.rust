@@ -4,7 +4,7 @@ The [Harp Time Code](https://github.com/harp-tech/protocol/blob/main/TimeCode.md
 
 The pin carries 3.3 V logic levels, not RS-232.
 
-For the optional USART output on ATxmega development boards, see the [ATxmega pin assignments](atxmega.md#pin-assignments).
+For the optional USART output on ATxmega development boards, see the [ATxmega pin assignments](atxmega.md#pin-assignments). The [ESP32-C3 fixture](esp32.md#pin-assignments) uses a GPIO output paced by the device loop.
 
 ## Add the output
 
