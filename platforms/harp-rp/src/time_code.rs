@@ -48,6 +48,7 @@ const BIT_OVERHEAD: u32 = 4;
 ///
 /// A clock step can make a packet due while another is being sent. The new
 /// packet is then skipped and sending resumes at the next free second.
+#[must_use = "the time code output stops when this value is dropped"]
 pub struct TimeCodeOutput<P: PIOExt, SM: StateMachineIndex, A: Alarm> {
     tx: Tx<(P, SM)>,
     _state_machine: StateMachine<(P, SM), Running>,
