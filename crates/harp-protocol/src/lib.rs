@@ -1,15 +1,15 @@
-//! Borrowed codecs for ordinary 8-bit Harp frames.
+//! Codecs for ordinary Harp frames and streaming extended headers.
 //!
 //! The floating-point profile supports IEEE 754 single precision (wire type
 //! `0x44`), matching the protocol's type table and register schema.
 
 #![no_std]
-
 pub mod cancellation;
+pub mod extended;
 
 /// The shortest frame: a header and a checksum around an empty payload.
 pub const MIN_FRAME_LEN: usize = 6;
-/// The longest frame. A buffer of this size holds any encoded frame.
+/// The longest ordinary frame, including its header and checksum.
 pub const MAX_FRAME_LEN: usize = 257;
 /// The port of the device itself, used by all replies and events.
 pub const LOCAL_PORT: u8 = 0xff;

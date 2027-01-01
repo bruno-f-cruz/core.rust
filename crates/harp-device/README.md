@@ -7,7 +7,7 @@ This crate implements the behavior of a Harp device: registers, events, operatio
 harp-device = { git = "https://github.com/bruno-f-cruz/core.rust" }
 ```
 
-## Scheduled requests
+## Scheduled and extended requests
 
 Set the third const argument on `runtime::Device<App, N, Q>` to reserve
 space for `Q` scheduled controller requests. `N` still controls outbound
@@ -31,10 +31,19 @@ and the pending request's address, operation, and target timestamp. The
 timestamp in the cancellation acknowledgement echoes the target. A miss sets
 the error bit. MUTE suppresses these replies.
 
+Declare streaming registers in `Application::EXTENDED_REGISTERS` with a
+wire type, byte limit, and access. Extended writes use `0x10` in the message
+type, a little-endian U32 length and a little-endian CRC-32/ISO-HDLC trailer.
+The application stages chunks via the write callbacks. The core calls commit
+after CRC validation and aborts on error, idle timeout, or disconnect.
+Untimestamped extended writes are supported. Reads use an ordinary request
+and stream the reply from a stable application source. Extended registers
+are omitted from DUMP.
+
 For a custom transport, finish the current output, drain `next_dump`, then
 poll `next_response` before consuming input or sending ordinary events. Call
 `take_action` after a request executes even when replies are muted. Keep each
-returned reply until sent. The Linux, Pico and ATxmega transports do this
+returned chunk until sent. The Linux, Pico and ATxmega transports do this
 through their normal polling loops. On Linux, use
 `harp_linux::run_with_schedule::<App, Q>` to select a capacity with the
 provided polling loop.
