@@ -5,6 +5,8 @@
 
 #![no_std]
 
+pub mod cancellation;
+
 /// The shortest frame: a header and a checksum around an empty payload.
 pub const MIN_FRAME_LEN: usize = 6;
 /// The longest frame. A buffer of this size holds any encoded frame.

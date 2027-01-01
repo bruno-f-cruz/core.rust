@@ -76,8 +76,8 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> TimeCodeOutput<P, SM, A> {
     /// [`synchronize_now`](crate::synchronize_now) at least every 10 ms, since
     /// they supply the next packet. Every 200 us also applies each clock
     /// correction before the second it precedes. Create at most one output.
-    pub fn new<App, I, F, D>(
-        device: &mut Device<App>,
+    pub fn new<App, I, F, D, const Q: usize>(
+        device: &mut Device<App, 64, Q>,
         pio: &mut PIO<P>,
         state_machine: UninitStateMachine<(P, SM)>,
         pin: Pin<I, F, D>,
@@ -190,7 +190,7 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> TimeCodeOutput<P, SM, A> {
 }
 
 /// Make the next packet available to the interrupt.
-pub(crate) fn publish<A: Application>(device: &Device<A>, now_us: u64) {
+pub(crate) fn publish<A: Application, const Q: usize>(device: &Device<A, 64, Q>, now_us: u64) {
     let next = device.next_time_code(now_us);
     critical_section::with(|cs| NEXT.borrow(cs).set(next));
 }

@@ -100,7 +100,10 @@ impl<'a> UsbTransport<'a> {
     /// Process at most one input packet and submit at most one output packet.
     /// An action is ready after the host acknowledges the reply's final
     /// packet, or immediately if the reply was muted.
-    pub fn poll<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> Option<Action> {
+    pub fn poll<A: Application, const Q: usize>(
+        &mut self,
+        device: &mut impl DeviceAccess<A, Q>,
+    ) -> Option<Action> {
         // Follow the clock input and supply the outputs' next frames even when
         // no host is connected or reading.
         device.with(|device| sync::snapshot(device));
@@ -157,6 +160,22 @@ impl<'a> UsbTransport<'a> {
             }
         }
 
+        let (len, action) = device.with(|device| {
+            let now = sync::snapshot(device);
+            let len = copy_frame(device.next_response(now), &mut self.output);
+            (len, device.take_action())
+        });
+        if len != 0 {
+            self.output_end = len;
+            self.dump = true;
+            self.action = action;
+            self.write_pending();
+            return None;
+        }
+        if action.is_some() {
+            return action;
+        }
+
         if self.input_start == self.input_end {
             let consumed_packet = self.input_end != 0;
             self.input_start = 0;
@@ -194,7 +213,10 @@ impl<'a> UsbTransport<'a> {
         None
     }
 
-    fn send_event<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) -> bool {
+    fn send_event<A: Application, const Q: usize>(
+        &mut self,
+        device: &mut impl DeviceAccess<A, Q>,
+    ) -> bool {
         self.output_end = device.with(|device| {
             let now = sync::snapshot(device);
             let periodic = device.periodic(now);
@@ -228,7 +250,7 @@ impl<'a> UsbTransport<'a> {
         }
     }
 
-    fn disconnect<A: Application>(&mut self, device: &mut impl DeviceAccess<A>) {
+    fn disconnect<A: Application, const Q: usize>(&mut self, device: &mut impl DeviceAccess<A, Q>) {
         self.connected = false;
         self.input_start = 0;
         self.input_end = 0;

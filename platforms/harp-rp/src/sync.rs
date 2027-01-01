@@ -145,7 +145,7 @@ pub fn now_us() -> u64 {
 
 /// Establish a single ordering point between the IRQ and the counter read.
 /// Clock arithmetic and application code run after interrupts are restored.
-pub(crate) fn snapshot<A: Application>(device: &mut Device<A>) -> u64 {
+pub(crate) fn snapshot<A: Application, const Q: usize>(device: &mut Device<A, 64, Q>) -> u64 {
     let (now, capture) = critical_section::with(|cs| (now_us(), CAPTURE.borrow(cs).take()));
     if let Some((received_us, seconds)) = capture {
         device.synchronize(received_us, seconds);

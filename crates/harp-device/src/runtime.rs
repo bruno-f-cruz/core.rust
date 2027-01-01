@@ -10,7 +10,10 @@ use crate::sync::{self, ClockFrame};
 use crate::time_code::{self, TimeCode, UnsupportedBaudRate};
 use crate::timing::{ClockRegisters, ClockRole, HasClock};
 use crate::{Register, Response};
-use harp_protocol::{Error, MAX_FRAME_LEN, MIN_FRAME_LEN, Timestamp, decode_prefix};
+use harp_protocol::{
+    Error, Frame, LOCAL_PORT, MAX_FRAME_LEN, MIN_FRAME_LEN, MessageKind, Payload, Timestamp,
+    cancellation, decode_prefix,
+};
 
 /// Encoding is normally supplied by a generated register binding.
 pub trait Message {
@@ -231,15 +234,29 @@ pub enum Action {
     Bootloader,
 }
 
+struct Scheduled {
+    address: u8,
+    kind: MessageKind,
+    target: Timestamp,
+    length: usize,
+    bytes: [u8; MAX_FRAME_LEN],
+}
+
+fn time_delta(target: Timestamp, now: Timestamp) -> i64 {
+    let seconds = target.seconds.wrapping_sub(now.seconds) as i32;
+    i64::from(seconds) * 31_250 + i64::from(target.ticks) - i64::from(now.ticks)
+}
+
 /// A complete Harp device without its transport.
 ///
 /// A platform library normally drives it. A custom transport passes received
 /// bytes to [`Self::receive`] and sends the frames that it, [`Self::next_dump`],
 /// [`Self::periodic`] and [`Self::next_event`] return. `N` is the number of
-/// events that can wait to be sent.
+/// events that can wait to be sent. `Q` is the number of future controller
+/// requests that can wait to execute. Zero rejects future requests.
 ///
 /// Every method takes readings of the same free-running microsecond counter.
-pub struct Device<A: Application, const N: usize = 64> {
+pub struct Device<A: Application, const N: usize = 64, const Q: usize = 0> {
     messages: Messages<Queued<A::Message>, N>,
     state: State<A>,
     session: Session<'static, State<A>>,
@@ -249,9 +266,10 @@ pub struct Device<A: Application, const N: usize = 64> {
     last_second: u32,
     last_sync: Option<u64>,
     output: [u8; MAX_FRAME_LEN],
+    scheduled: [Option<Scheduled>; Q],
 }
 
-impl<A: Application, const N: usize> Device<A, N> {
+impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
     /// Create a device in Standby, with Harp time starting at zero.
     ///
     /// # Panics
@@ -277,6 +295,7 @@ impl<A: Application, const N: usize> Device<A, N> {
             last_second: 0,
             last_sync: None,
             output: [0; MAX_FRAME_LEN],
+            scheduled: [const { None }; Q],
         }
     }
 
@@ -417,11 +436,14 @@ impl<A: Application, const N: usize> Device<A, N> {
         None
     }
 
-    /// Supply one received byte. Returns the reply when it completes a request.
-    ///
-    /// Discard incomplete frames after 100 ms of silence on the serial link.
+    /// Capacity for queued controller requests. This is a device configuration,
+    /// independent of the application event queue.
+    pub const SCHEDULED_CAPACITY: usize = Q;
+
+    /// Supply one received byte. Send the returned bytes and drain the reply
+    /// pump before continuing input. Partial frames expire after 100 ms idle.
     pub fn receive(&mut self, byte: u8, now_us: u64) -> Option<&[u8]> {
-        if now_us.saturating_sub(self.last_byte) >= 100_000 {
+        if now_us.wrapping_sub(self.last_byte) >= 100_000 {
             self.used = 0;
         }
         self.last_byte = now_us;
@@ -439,10 +461,74 @@ impl<A: Application, const N: usize> Device<A, N> {
             return None;
         }
         self.used = 0;
-        let (frame, _) = decode_prefix(&self.input[..length]).ok()?;
+        let cancelled = self.input[0] & cancellation::FLAG != 0;
+        // Own the bytes while dispatch mutates device state and output.
+        let mut bytes = [0; MAX_FRAME_LEN];
+        if cancelled {
+            cancellation::decode(&self.input[..length], &mut bytes).ok()?;
+        } else {
+            bytes[..length].copy_from_slice(&self.input[..length]);
+        }
+        let (frame, _) = decode_prefix(&bytes[..length]).ok()?;
+        if frame.port != LOCAL_PORT
+            || frame.message_type.error
+            || frame.message_type.kind == MessageKind::Event
+        {
+            return None;
+        }
+        let now = self.capture(now_us);
+        let len = if cancelled {
+            let key = frame.timestamp.and_then(|target| {
+                self.scheduled.iter().position(|slot| {
+                    slot.as_ref().is_some_and(|entry| {
+                        entry.address == frame.address
+                            && entry.target == target
+                            && entry.kind == frame.message_type.kind
+                    })
+                })
+            });
+            if let Some(index) = key {
+                self.remove_scheduled(index);
+            }
+            self.request_status(frame, frame.timestamp.unwrap_or(now), true, key.is_none())
+        } else if let Some(target) = frame.timestamp
+            && (target.ticks >= 31_250 || time_delta(target, now) > 0)
+        {
+            let duplicate = self
+                .scheduled
+                .iter()
+                .flatten()
+                .any(|entry| entry.address == frame.address && entry.target == target);
+            if target.ticks >= 31_250 || duplicate || !self.session.accepts(&frame) {
+                self.rejection(frame, now, false)
+            } else if let Some(slot) = self.scheduled.iter_mut().find(|slot| slot.is_none()) {
+                *slot = Some(Scheduled {
+                    address: frame.address,
+                    kind: frame.message_type.kind,
+                    target,
+                    length,
+                    bytes,
+                });
+                None
+            } else {
+                self.rejection(frame, now, false)
+            }
+        } else {
+            self.execute(frame, now_us)
+        }?;
+        Some(&self.output[..len])
+    }
+
+    fn remove_scheduled(&mut self, index: usize) -> Scheduled {
+        let entry = self.scheduled[index].take().unwrap();
+        self.scheduled[index..].rotate_left(1);
+        entry
+    }
+
+    fn execute(&mut self, frame: Frame<'_>, now_us: u64) -> Option<usize> {
         let synced = self.synchronized(now_us);
         self.state.counter = now_us;
-        let now = self.state.clock.capture(now_us);
+        let now = self.capture(now_us);
         let active = self.session.operation().allows_events();
         let result = self
             .session
@@ -452,17 +538,64 @@ impl<A: Application, const N: usize> Device<A, N> {
         if updated != now {
             self.last_sync = None;
         }
-        if updated != now || active != self.session.operation().allows_events() {
+        let new_active = self.session.operation().allows_events();
+        if updated != now || active != new_active {
             self.last_second = updated.seconds;
         }
-        if active != self.session.operation().allows_events() {
-            self.messages.set_active(!active);
-            self.state.app.mode_changed(!active, now_us);
+        if active != new_active {
+            self.messages.set_active(new_active);
+            self.state.app.mode_changed(new_active, now_us);
         }
         match result.response {
-            Response::Reply(bytes) => Some(bytes),
+            Response::Reply(bytes) => Some(bytes.len()),
             Response::Muted | Response::Ignored => None,
         }
+    }
+
+    fn rejection(&mut self, frame: Frame<'_>, stamp: Timestamp, cancelled: bool) -> Option<usize> {
+        self.request_status(frame, stamp, cancelled, true)
+    }
+
+    fn request_status(
+        &mut self,
+        mut frame: Frame<'_>,
+        stamp: Timestamp,
+        cancelled: bool,
+        error: bool,
+    ) -> Option<usize> {
+        if self.session.operation().replies_muted() {
+            return None;
+        }
+        frame.message_type.error = error;
+        frame.timestamp = Some(stamp);
+        frame.payload = Payload::new(frame.payload.element_type(), &[]).ok()?;
+        if cancelled {
+            cancellation::encode(&frame, &mut self.output).ok()
+        } else {
+            frame.encode(&mut self.output).ok()
+        }
+    }
+
+    /// Run one due scheduled request and return its reply, if any.
+    /// Call after draining the previous response and before reading more
+    /// input or sending events. Check `take_action` even if there is no reply.
+    pub fn next_response(&mut self, now_us: u64) -> Option<&[u8]> {
+        self.scheduled.first()?.as_ref()?;
+        let now = self.capture(now_us);
+        let index = self
+            .scheduled
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| {
+                let delta = time_delta(slot.as_ref()?.target, now);
+                (delta <= 0).then_some((delta, index))
+            })
+            .min()?
+            .1;
+        let entry = self.remove_scheduled(index);
+        let (request, _) = decode_prefix(&entry.bytes[..entry.length]).expect("validated request");
+        let len = self.execute(request, now_us)?;
+        Some(&self.output[..len])
     }
 
     /// The next reply of a register dump, or `None` when there is no more.
@@ -470,6 +603,9 @@ impl<A: Application, const N: usize> Device<A, N> {
     /// After each reply from [`Self::receive`], call this and send the results
     /// until it returns `None`, before supplying another byte.
     pub fn next_dump(&mut self, now_us: u64) -> Option<&[u8]> {
+        if !self.session.has_dump() {
+            return None;
+        }
         let synced = self.synchronized(now_us);
         self.state.counter = now_us;
         let now = self.state.clock.capture(now_us);
@@ -508,6 +644,7 @@ impl<A: Application, const N: usize> Device<A, N> {
     /// controller closes the link.
     pub fn disconnect_at(&mut self, now_us: u64) {
         self.used = 0;
+        self.scheduled = [const { None }; Q];
         let _ = self.session.disconnect();
         self.state.settings.take_action();
         self.messages.set_active(false);

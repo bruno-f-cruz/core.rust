@@ -21,8 +21,8 @@ pub(crate) fn reset(action: &Action) -> ! {
 /// enabled by features, this runtime starts the clock output in Off and the
 /// Time Code output at 1 kbaud. The service callback runs about every 500 us
 /// and should finish quickly enough for the host receive queue to drain.
-pub fn run<A: Application, const N: usize>(
-    init: impl FnOnce(u64) -> Device<A, N>,
+pub fn run<A: Application, const N: usize, const Q: usize>(
+    init: impl FnOnce(u64) -> Device<A, N, Q>,
     mut service: impl FnMut(&mut A, &mut Events<'_, A::Message, N>),
 ) -> ! {
     // SAFETY: The platform holds exclusive ownership of these peripherals.
