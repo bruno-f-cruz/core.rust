@@ -16,7 +16,8 @@ pub(crate) const SYNC_OFFSET_US: u64 = 672 - 90;
 #[derive(Debug, Clone, Copy)]
 pub struct Clock {
     reference_us: u64,
-    harp_us: u64,
+    seconds: u32,
+    micros: u32,
 }
 
 impl Clock {
@@ -28,7 +29,8 @@ impl Clock {
         }
         Some(Self {
             reference_us,
-            harp_us: seconds as u64 * SECOND_US + micros as u64,
+            seconds,
+            micros,
         })
     }
 
@@ -36,7 +38,8 @@ impl Clock {
     /// encoded second is the preceding second; the next starts 582 us later.
     pub fn synchronize(&mut self, reference_us: u64, encoded_second: u32) {
         self.reference_us = reference_us;
-        self.harp_us = (u64::from(encoded_second) + 1) * SECOND_US - SYNC_OFFSET_US;
+        self.seconds = encoded_second;
+        self.micros = (SECOND_US - SYNC_OFFSET_US) as u32;
     }
 
     /// Quantizes only at capture, wrapping the wire seconds at `u32::MAX`.
@@ -56,14 +59,50 @@ impl Clock {
         )
     }
 
+    #[cfg_attr(target_arch = "avr", inline(never))]
     fn exact_time(&self, reference_us: u64) -> (u32, u64) {
-        let elapsed = reference_us.wrapping_sub(self.reference_us);
-        // Split before adding so even a full-width counter cannot overflow.
-        let micros = self.harp_us + elapsed % SECOND_US;
-        let seconds = elapsed / SECOND_US + micros / SECOND_US;
-        (seconds as u32, micros % SECOND_US)
+        let (seconds, micros) = split_elapsed(reference_us.wrapping_sub(self.reference_us));
+        let seconds = self.seconds.wrapping_add(seconds);
+        let micros = self.micros + micros;
+        if micros < SECOND_US as u32 {
+            (seconds, u64::from(micros))
+        } else {
+            (
+                seconds.wrapping_add(1),
+                u64::from(micros - SECOND_US as u32),
+            )
+        }
     }
 }
+
+#[cfg(not(target_arch = "avr"))]
+fn split_elapsed(elapsed: u64) -> (u32, u32) {
+    ((elapsed / SECOND_US) as u32, (elapsed % SECOND_US) as u32)
+}
+
+// The synchronized clock usually needs only a single 32-bit division.
+// For a long free-running interval, use base 4096 so each dividend still fits
+// in 32 bits. The wire seconds wrap, so the quotient can wrap at 32 bits too.
+#[cfg(any(target_arch = "avr", test))]
+fn split_elapsed_small(elapsed: u64) -> (u32, u32) {
+    let second = SECOND_US as u32;
+    if let Ok(elapsed) = u32::try_from(elapsed) {
+        return (elapsed / second, elapsed % second);
+    }
+
+    let mut quotient = 0u32;
+    let mut remainder = 0u32;
+    for shift in [60, 48, 36, 24, 12, 0] {
+        let digit = ((elapsed >> shift) as u32) & 0xfff;
+        let dividend = (remainder << 12) | digit;
+        quotient = (quotient << 12) | (dividend / second);
+        remainder = dividend % second;
+    }
+    (quotient, remainder)
+}
+
+#[cfg(target_arch = "avr")]
+use split_elapsed_small as split_elapsed;
 
 #[cfg(test)]
 mod tests {
@@ -71,6 +110,21 @@ mod tests {
 
     fn parts(time: Timestamp) -> (u32, u16) {
         (time.seconds, time.ticks)
+    }
+
+    #[test]
+    fn small_target_division_matches_full_width_division() {
+        for elapsed in [
+            0,
+            999_999,
+            1_000_000,
+            u32::MAX as u64,
+            u32::MAX as u64 + 1,
+            (u32::MAX as u64 + 1) * SECOND_US,
+            u64::MAX,
+        ] {
+            assert_eq!(split_elapsed_small(elapsed), split_elapsed(elapsed));
+        }
     }
 
     #[test]

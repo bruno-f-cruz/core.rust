@@ -59,7 +59,7 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
     }
 
     pub(super) fn extended_byte(&mut self, byte: u8, now_us: u64) -> Option<usize> {
-        let Some(mut rx) = self.extended_input.take() else {
+        let Some(rx) = &mut self.extended_input else {
             self.input[self.used] = byte;
             self.used += 1;
             if self.used < 5 {
@@ -135,15 +135,16 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
         }
         rx.remaining -= 1;
         if rx.remaining != 0 {
-            self.extended_input = Some(rx);
             return None;
         }
-        let address = rx.address?;
+        let address = rx.address;
         let crc = rx.crc.value();
-        let ok = rx.accepted
-            && crc == u32::from_le_bytes(rx.trailer)
-            && self.state.app.commit_extended_write(address);
-        if rx.accepted && !ok {
+        let accepted = rx.accepted;
+        let verified = crc == u32::from_le_bytes(rx.trailer);
+        self.extended_input = None;
+        let address = address?;
+        let ok = accepted && verified && self.state.app.commit_extended_write(address);
+        if accepted && !ok {
             self.state.app.abort_extended_write(address);
         }
         self.write_receipt(address, ok.then_some(crc), self.capture(now_us))

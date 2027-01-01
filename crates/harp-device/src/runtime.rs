@@ -277,9 +277,11 @@ struct Scheduled {
     bytes: [u8; MAX_FRAME_LEN],
 }
 
-fn time_delta(target: Timestamp, now: Timestamp) -> i64 {
-    let seconds = target.seconds.wrapping_sub(now.seconds) as i32;
-    i64::from(seconds) * 31_250 + i64::from(target.ticks) - i64::from(now.ticks)
+fn target_order(target: Timestamp, now: Timestamp) -> (i32, u16) {
+    (
+        target.seconds.wrapping_sub(now.seconds) as i32,
+        target.ticks,
+    )
 }
 
 /// A complete Harp device without its transport.
@@ -550,7 +552,7 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
             }
             self.request_status(frame, frame.timestamp.unwrap_or(now), true, key.is_none())
         } else if let Some(target) = frame.timestamp
-            && (target.ticks >= 31_250 || time_delta(target, now) > 0)
+            && (target.ticks >= 31_250 || target_order(target, now) > (0, now.ticks))
         {
             let duplicate = self
                 .scheduled
@@ -672,8 +674,8 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
             .iter()
             .enumerate()
             .filter_map(|(index, slot)| {
-                let delta = time_delta(slot.as_ref()?.target, now);
-                (delta <= 0).then_some((delta, index))
+                let target = target_order(slot.as_ref()?.target, now);
+                (target <= (0, now.ticks)).then_some((target, index))
             })
             .min()?
             .1;
