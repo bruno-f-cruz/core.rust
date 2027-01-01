@@ -8,11 +8,10 @@ use harp_device::runtime::{Application, ExtendedRegister, State};
 use harp_device::{Applied, Handlers, Register, device_registers};
 use harp_protocol::PayloadType;
 
-/// Number of scheduled reads or writes supported by the host and Pico examples.
-pub const SCHEDULED_CAPACITY: usize = 2;
 /// Largest payload accepted by the extended scratch register.
 pub const EXTENDED_CAPACITY: u32 = 1024;
 
+// <extended_state>
 /// The scratch value and the staged and committed extended byte runs.
 #[derive(Default)]
 pub struct Scratch {
@@ -27,9 +26,15 @@ struct ByteRun {
     length: u32,
     byte: Option<u8>,
 }
+// </extended_state>
+
+// <scheduled_device>
+/// Number of scheduled reads or writes supported by the host and Pico examples.
+pub const SCHEDULED_CAPACITY: usize = 2;
 
 /// The test device, ready for a transport.
 pub type Device = harp_device::runtime::Device<Scratch, 64, SCHEDULED_CAPACITY>;
+// </scheduled_device>
 
 static SCRATCH: Handlers<State<Scratch>, u16> = Handlers::new(
     Some(|state| state.app.value.into()),
@@ -69,6 +74,7 @@ impl Application for Scratch {
         Register::new(33, &TIME_CODE_BAUD),
     ];
 
+    // <extended_register>
     const EXTENDED_REGISTERS: &'static [ExtendedRegister] = &[ExtendedRegister {
         address: 34,
         element_type: PayloadType::U8,
@@ -102,6 +108,7 @@ impl Application for Scratch {
     fn read_extended_chunk(&mut self, _: u8, _: u32, output: &mut [u8]) {
         output.fill(self.extended.byte.unwrap_or_default());
     }
+    // </extended_register>
 }
 
 #[cfg(test)]
