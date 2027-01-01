@@ -51,3 +51,5 @@ In firmware, call [`Device::service`](../api/harp_device/runtime/struct.Device.h
 - Harp time can move backward when the device synchronizes or the controller sets the clock. Measure durations with `now_us`.
 
 The [Hobgoblin prototype](https://github.com/bruno-f-cruz/device.hobgoblin/tree/feat/rust-firmware/firmware/rust) is a larger device. It shows what code generated from a `device.yml` could look like, but its bindings are written by hand.
+
+To run a controller request at a future Harp timestamp or stream a payload that exceeds ordinary frame capacity, see [Add scheduled and extended messages](messages.md).

@@ -2,6 +2,8 @@
   href: installation.md
 - name: Add registers and events
   href: registers.md
+- name: Add scheduled and extended messages
+  href: messages.md
 - name: Run a device on Linux
   href: linux.md
 - name: Run a device on a Pico
