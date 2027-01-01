@@ -11,21 +11,25 @@ CI runs this for every pull request. To run it yourself you need Linux, the .NET
 ```sh
 dotnet tool restore
 cargo build --locked --manifest-path examples/virtual/Cargo.toml
-python3 examples/virtual/verify.py
+python3 verification/run.py
 ```
 
-The report is `target/verify/virtual.html`. The script succeeds when Verify produces a report, even if some checks fail, so read the report.
+The runner also performs a wire smoke test and a burst test. The report is
+`target/verify/virtual.html`. The script succeeds when Verify produces a report,
+even if some checks fail, so read the report.
 
 ## On a board
 
 [Flash the board](../getting-started/pico.md#flash), then run this with the port of your board:
 
 ```sh
-dotnet tool restore
-dotnet tool run harp.toolkit -- verify --port /dev/ttyACM0 --prerelease --report report.html
+python3 verification/run.py --pico /dev/ttyACM0 --atxmega /dev/ttyUSB0
 ```
 
-`--prerelease` adds the checks for version 2 of the protocol.
+The runner checks the virtual device plus both boards. Pass either board option
+alone to check one board, or add `--no-virtual` to skip the Linux virtual device.
+It runs ten rounds of back-to-back reads and writes on each board before Toolkit
+Verify. `--prerelease` adds the checks for version 2 of the protocol.
 
 For the ATxmega fixture, see the [ATxmega bench procedure and results](../getting-started/atxmega.md#bench-verification).
 

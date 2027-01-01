@@ -5,3 +5,5 @@
 /examples/*/target/
 /platforms/*/target/
 /docs/snippets/target/
+/verification/burst/bin/
+/verification/burst/obj/

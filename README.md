@@ -62,7 +62,9 @@ cargo build --locked --release --target thumbv8m.main-none-eabihf --no-default-f
 
 See the [ATxmega build matrix](docs/src/getting-started/atxmega.md) for its pinned toolchain, supported chips, and fixture upload procedure.
 
-In `verification`, run `cargo fmt -- --check` and the [proofs](verification/README.md).
+In `verification`, run `cargo fmt -- --check`, the [proofs](verification/README.md),
+or `python3 verification/run.py` to check the virtual fixture. Pass `--pico` and
+`--atxmega` ports to check connected boards in the same run.
 
 To build the documentation website, install the .NET 8 SDK or later. Run these commands from the repository root, then open http://localhost:8000:
 
