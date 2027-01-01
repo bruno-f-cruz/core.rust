@@ -59,11 +59,20 @@ pub fn stop_on_signal() -> io::Result<Arc<AtomicBool>> {
 /// reset request restarts the device and its clock but keeps the port open.
 /// To control the loop or the device yourself, call [`Port::poll`] instead.
 pub fn run<A: Application>(
+    port: Port,
+    stop: Arc<AtomicBool>,
+    service: impl FnMut(&mut A, &mut Events<'_, A::Message>),
+) -> io::Result<()> {
+    run_with_schedule::<A, 0>(port, stop, service)
+}
+
+/// As [`run`], with capacity for `Q` scheduled controller requests.
+pub fn run_with_schedule<A: Application, const Q: usize>(
     mut port: Port,
     stop: Arc<AtomicBool>,
     mut service: impl FnMut(&mut A, &mut Events<'_, A::Message>),
 ) -> io::Result<()> {
-    let mut device = Device::<A>::new(now_us());
+    let mut device = Device::<A, 64, Q>::new(now_us());
     eprintln!("{} listening on {}", A::NAME, port.name());
     while !stop.load(Ordering::Relaxed) {
         device.service(now_us(), &mut service);

@@ -82,7 +82,10 @@ impl Port {
     ///
     /// Closing a virtual port returns the device to Standby. Any failure of an
     /// existing port is an error.
-    pub fn poll<A: Application>(&mut self, device: &mut Device<A>) -> io::Result<Option<Action>> {
+    pub fn poll<A: Application, const Q: usize>(
+        &mut self,
+        device: &mut Device<A, 64, Q>,
+    ) -> io::Result<Option<Action>> {
         let result = self.step(device);
         #[cfg(target_os = "linux")]
         if result.is_err()
@@ -99,7 +102,10 @@ impl Port {
         result
     }
 
-    fn step<A: Application>(&mut self, device: &mut Device<A>) -> io::Result<Option<Action>> {
+    fn step<A: Application, const Q: usize>(
+        &mut self,
+        device: &mut Device<A, 64, Q>,
+    ) -> io::Result<Option<Action>> {
         if !self.write_pending()? {
             return Ok(None);
         }
@@ -113,6 +119,16 @@ impl Port {
                 self.write_pending()?;
                 return Ok(None);
             }
+        }
+
+        if self.queue(device.next_response(now_us())) {
+            self.dump = true;
+            self.action = device.take_action();
+            self.write_pending()?;
+            return Ok(None);
+        }
+        if let Some(action) = device.take_action() {
+            return Ok(Some(action));
         }
 
         if self.input_start == self.input_end {
@@ -159,7 +175,10 @@ impl Port {
         }
     }
 
-    fn queue_event<A: Application>(&mut self, device: &mut Device<A>) -> bool {
+    fn queue_event<A: Application, const Q: usize>(
+        &mut self,
+        device: &mut Device<A, 64, Q>,
+    ) -> bool {
         self.queue(device.periodic(now_us())) || self.queue(device.next_event(now_us()))
     }
 
@@ -186,7 +205,7 @@ impl Port {
     }
 
     #[cfg(target_os = "linux")]
-    fn disconnect<A: Application>(&mut self, device: &mut Device<A>) {
+    fn disconnect<A: Application, const Q: usize>(&mut self, device: &mut Device<A, 64, Q>) {
         self.connected = false;
         self.input_start = 0;
         self.input_end = 0;

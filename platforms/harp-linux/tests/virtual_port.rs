@@ -15,7 +15,7 @@ use harp_device::events::Event;
 use harp_device::identity::{Identity, SemanticVersion, Version};
 use harp_device::runtime::{Application, Message, State};
 use harp_device::{Handlers, Register, device_registers};
-use harp_linux::{Port, run};
+use harp_linux::{Port, run_with_schedule};
 use harp_protocol::{Error, MessageKind, Timestamp, decode_prefix};
 use nix::fcntl::OFlag;
 use serialport::TTYPort;
@@ -89,7 +89,7 @@ impl VirtualDevice {
         let flood = Arc::new(Mutex::new(0));
         let (stopped, count) = (stop.clone(), flood.clone());
         let thread = thread::spawn(move || {
-            run(port, stopped, |app: &mut App, events| {
+            run_with_schedule::<App, 2>(port, stopped, |app, events| {
                 if std::mem::take(&mut app.changed) {
                     let _ = events.send(Sample(COUNTER, app.counter));
                     let delay = DELAY.as_micros() as u64;
@@ -228,6 +228,26 @@ fn wait_for(mut condition: impl FnMut() -> bool) {
         assert!(Instant::now() < deadline, "timed out");
         thread::sleep(Duration::from_millis(1));
     }
+}
+
+#[test]
+fn scheduled_write_runs_while_the_serial_port_is_idle() {
+    let device = VirtualDevice::start("scheduled-write");
+    let mut client = Client::open(&device.path);
+    let now = client.request(1, COUNTER, 2, &[]).time_us;
+    let target = (now + 150_000).next_multiple_of(32);
+    let mut payload = Vec::from(((target / 1_000_000) as u32).to_le_bytes());
+    payload.extend(((target % 1_000_000 / 32) as u16).to_le_bytes());
+    payload.extend(71_u16.to_le_bytes());
+    client.send(2, COUNTER, 0x12, &payload);
+    assert_eq!(client.request(1, COUNTER, 2, &[]).payload, [0, 0]);
+    let reply = client
+        .next(Duration::from_secs(2))
+        .expect("scheduled reply");
+    assert_eq!(reply.kind, MessageKind::Write);
+    assert_eq!(reply.address, COUNTER);
+    assert_eq!(reply.payload, [71, 0]);
+    assert!(reply.time_us >= target);
 }
 
 #[test]

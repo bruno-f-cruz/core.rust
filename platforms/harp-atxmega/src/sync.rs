@@ -19,9 +19,9 @@ impl SyncReceiver {
     }
 
     /// Apply every pending capture before the runtime reads the counter.
-    pub(crate) fn poll<A: Application, const N: usize>(
+    pub(crate) fn poll<A: Application, const N: usize, const Q: usize>(
         &mut self,
-        device: &mut Device<A, N>,
+        device: &mut Device<A, N, Q>,
     ) -> bool {
         let mut dirty = false;
         loop {

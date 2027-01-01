@@ -74,6 +74,30 @@ impl<'a, D> Session<'a, D> {
         EventDisposition::Discard
     }
 
+    pub(crate) fn has_dump(&self) -> bool {
+        self.dump_cursor.is_some()
+    }
+
+    pub(crate) fn accepts(&self, request: &Frame<'_>) -> bool {
+        let payload = request.payload;
+        match (
+            request.address,
+            request.message_type.kind,
+            payload.element_type(),
+            payload.as_bytes(),
+        ) {
+            (CONTROL_ADDRESS, MessageKind::Read, Some(PayloadType::U8), [] | [0])
+            | (CONTROL_ADDRESS, MessageKind::Write, Some(PayloadType::U8), [_])
+            | (HEARTBEAT_ADDRESS, MessageKind::Read, Some(PayloadType::U16), [] | [0, 0]) => true,
+            (CONTROL_ADDRESS | HEARTBEAT_ADDRESS, ..) => false,
+            _ => self
+                .dispatcher
+                .registers
+                .iter()
+                .any(|reg| reg.address == request.address && reg.accepts(request)),
+        }
+    }
+
     /// Processes one decoded controller frame. The synchronization flag
     /// includes devices that generate the Harp clock.
     ///

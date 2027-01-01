@@ -34,9 +34,9 @@ impl UartTransport {
         }
     }
 
-    pub(crate) fn check_connection<A: Application, const N: usize>(
+    pub(crate) fn check_connection<A: Application, const N: usize, const Q: usize>(
         &mut self,
-        device: &mut Device<A, N>,
+        device: &mut Device<A, N, Q>,
         now: u64,
     ) {
         // SAFETY: These calls sample CTS and reset only the host RX queue.
@@ -58,9 +58,9 @@ impl UartTransport {
     }
 
     /// Move one byte, retaining a pending reply until it is fully sent.
-    pub(crate) fn poll<A: Application, const N: usize>(
+    pub(crate) fn poll<A: Application, const N: usize, const Q: usize>(
         &mut self,
-        device: &mut Device<A, N>,
+        device: &mut Device<A, N, Q>,
         now: u64,
     ) -> bool {
         if self.closed {
@@ -79,6 +79,8 @@ impl UartTransport {
             if !self.transmitting || unsafe { harp_avr_host_idle() } != 0 {
                 crate::runtime::reset(action);
             }
+        } else if self.queue_response(device, now) {
+            dirty = true;
         } else {
             // SAFETY: The shim synchronizes the interrupt-owned receive queue.
             let byte = unsafe { harp_avr_host_read() };
@@ -104,15 +106,31 @@ impl UartTransport {
         dirty
     }
 
-    pub(crate) fn queue_events<A: Application, const N: usize>(
+    fn queue_response<A: Application, const N: usize, const Q: usize>(
         &mut self,
-        device: &mut Device<A, N>,
+        device: &mut Device<A, N, Q>,
+        now: u64,
+    ) -> bool {
+        self.sent = 0;
+        self.len = copy_frame(device.next_dump(now), &mut self.reply)
+            .or_else(|| copy_frame(device.next_response(now), &mut self.reply))
+            .unwrap_or(0);
+        self.action = device.take_action();
+        self.len != 0 || self.action.is_some()
+    }
+
+    pub(crate) fn queue_events<A: Application, const N: usize, const Q: usize>(
+        &mut self,
+        device: &mut Device<A, N, Q>,
         now: u64,
     ) {
-        if !self.closed && self.sent == self.len && self.action.is_none() {
+        if !self.closed
+            && self.sent == self.len
+            && self.action.is_none()
+            && !self.queue_response(device, now)
+        {
             self.sent = 0;
-            self.len = copy_frame(device.next_dump(now), &mut self.reply)
-                .or_else(|| copy_frame(device.periodic(now), &mut self.reply))
+            self.len = copy_frame(device.periodic(now), &mut self.reply)
                 .or_else(|| copy_frame(device.next_event(now), &mut self.reply))
                 .unwrap_or(0);
         }

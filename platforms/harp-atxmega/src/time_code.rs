@@ -16,9 +16,9 @@ pub(crate) struct TimeCodeOutput {
 }
 
 impl TimeCodeOutput {
-    pub(crate) fn refresh<A: Application, const N: usize>(
+    pub(crate) fn refresh<A: Application, const N: usize, const Q: usize>(
         &mut self,
-        device: &Device<A, N>,
+        device: &Device<A, N, Q>,
         now: u64,
     ) {
         let code = device.next_time_code(now);

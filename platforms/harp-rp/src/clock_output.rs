@@ -80,8 +80,8 @@ impl<P: PIOExt, SM: StateMachineIndex, A: Alarm> ClockOutput<P, SM, A> {
     /// [`synchronize_now`](crate::synchronize_now) at least every 10 ms, since
     /// they supply the next frame. Create at most one output.
     #[allow(clippy::too_many_arguments)]
-    pub fn new<App, I, F, D, In>(
-        device: &mut Device<App>,
+    pub fn new<App, I, F, D, In, const Q: usize>(
+        device: &mut Device<App, 64, Q>,
         role: ClockRole,
         input: &SyncReceiver<In>,
         pio: &mut PIO<P>,
@@ -216,7 +216,7 @@ pub(crate) fn schedule(alarm: &mut impl Alarm, mut at_us: u64) {
 }
 
 /// Make the next signal available to the interrupt.
-pub(crate) fn publish<A: Application>(device: &Device<A>, now_us: u64) {
+pub(crate) fn publish<A: Application, const Q: usize>(device: &Device<A, 64, Q>, now_us: u64) {
     if let Some(role) = device.clock_role() {
         let next = match device.next_clock_frame(now_us) {
             Some(frame) => Signal::Frame(frame),

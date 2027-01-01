@@ -61,19 +61,19 @@ pub unsafe fn init_runtime() {
 }
 
 /// Access a device briefly, for example through an RTIC resource lock.
-pub trait DeviceAccess<A: Application> {
+pub trait DeviceAccess<A: Application, const Q: usize = 0> {
     /// Run `f` with exclusive access to the device.
-    fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R;
+    fn with<R>(&mut self, f: impl FnOnce(&mut Device<A, 64, Q>) -> R) -> R;
 }
 
-impl<A: Application> DeviceAccess<A> for Device<A> {
-    fn with<R>(&mut self, f: impl FnOnce(&mut Device<A>) -> R) -> R {
+impl<A: Application, const Q: usize> DeviceAccess<A, Q> for Device<A, 64, Q> {
+    fn with<R>(&mut self, f: impl FnOnce(&mut Device<A, 64, Q>) -> R) -> R {
         f(self)
     }
 }
 
 /// Apply the latest pending Harp clock capture before reading the counter.
-pub fn synchronize_now<A: Application>(device: &mut Device<A>) -> u64 {
+pub fn synchronize_now<A: Application, const Q: usize>(device: &mut Device<A, 64, Q>) -> u64 {
     sync::snapshot(device)
 }
 
