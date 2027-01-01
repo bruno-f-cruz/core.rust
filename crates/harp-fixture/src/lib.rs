@@ -1,24 +1,40 @@
 #![no_std]
 
-//! Shared verification device for the Pico and host serial transports.
+//! Shared verification device for the Linux, Pico and ATxmega examples.
 
 use harp_device::identity::{Identity, SemanticVersion, Version};
 pub use harp_device::runtime::Action;
-use harp_device::runtime::{Application, State};
+use harp_device::runtime::{Application, ExtendedRegister, State};
 use harp_device::{Applied, Handlers, Register, device_registers};
+use harp_protocol::PayloadType;
 
-/// A device with a volatile U16 scratch register at address 32 and the time code
-/// baud rate at address 33. It sends no events of its own.
+/// Number of scheduled reads or writes supported by the host and Pico examples.
+pub const SCHEDULED_CAPACITY: usize = 2;
+/// Largest payload accepted by the extended scratch register.
+pub const EXTENDED_CAPACITY: u32 = 1024;
+
+/// The scratch value and the staged and committed extended byte runs.
 #[derive(Default)]
-pub struct Scratch(u16);
+pub struct Scratch {
+    value: u16,
+    extended: ByteRun,
+    staging: ByteRun,
+}
+
+// A run of identical bytes exercises large transfers with constant fixture RAM.
+#[derive(Clone, Copy, Default)]
+struct ByteRun {
+    length: u32,
+    byte: Option<u8>,
+}
 
 /// The test device, ready for a transport.
-pub type Device = harp_device::runtime::Device<Scratch>;
+pub type Device = harp_device::runtime::Device<Scratch, 64, SCHEDULED_CAPACITY>;
 
 static SCRATCH: Handlers<State<Scratch>, u16> = Handlers::new(
-    Some(|state| state.app.0.into()),
+    Some(|state| state.app.value.into()),
     Some(|state, value| {
-        state.app.0 = value;
+        state.app.value = value;
         value.into()
     }),
 );
@@ -52,6 +68,40 @@ impl Application for Scratch {
         Register::new(32, &SCRATCH),
         Register::new(33, &TIME_CODE_BAUD),
     ];
+
+    const EXTENDED_REGISTERS: &'static [ExtendedRegister] = &[ExtendedRegister {
+        address: 34,
+        element_type: PayloadType::U8,
+        max_bytes: EXTENDED_CAPACITY,
+        readable: true,
+        writable: true,
+    }];
+
+    fn begin_extended_write(&mut self, _: u8, length: u32) -> bool {
+        self.staging = ByteRun { length, byte: None };
+        true
+    }
+
+    fn write_extended_chunk(&mut self, _: u8, bytes: &[u8]) -> bool {
+        if let Some((&first, rest)) = bytes.split_first() {
+            let byte = *self.staging.byte.get_or_insert(first);
+            return first == byte && rest.iter().all(|&value| value == byte);
+        }
+        true
+    }
+
+    fn commit_extended_write(&mut self, _: u8) -> bool {
+        self.extended = self.staging;
+        true
+    }
+
+    fn begin_extended_read(&mut self, _: u8) -> Option<u32> {
+        Some(self.extended.length)
+    }
+
+    fn read_extended_chunk(&mut self, _: u8, _: u32, output: &mut [u8]) {
+        output.fill(self.extended.byte.unwrap_or_default());
+    }
 }
 
 #[cfg(test)]
