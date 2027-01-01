@@ -106,6 +106,7 @@ impl UartTransport {
         dirty
     }
 
+    #[inline(never)]
     fn queue_response<A: Application, const N: usize, const Q: usize>(
         &mut self,
         device: &mut Device<A, N, Q>,

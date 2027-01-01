@@ -393,3 +393,52 @@ fn a_zero_rate_turns_the_time_code_off_until_the_next_second_after_a_new_rate() 
     device.set_time_code_baud_rate(0).unwrap();
     assert!(device.next_time_code(0).is_none());
 }
+
+#[test]
+fn fixture_schedules_a_write_and_round_trips_a_large_upload() {
+    use harp_protocol::extended::{Crc32, Header};
+
+    let mut device = Device::new(0);
+    // Timestamped U16 write to the scratch register at tick one.
+    let mut scheduled = [2u8, 12, 32, 255, 0x12, 0, 0, 0, 0, 1, 0, 0x34, 0x12, 0];
+    scheduled[13] = scheduled[..13]
+        .iter()
+        .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    for byte in scheduled {
+        assert!(device.receive(byte, 0).is_none());
+    }
+    assert!(device.next_response(31).is_none());
+    let (reply, _) = decode_prefix(device.next_response(32).unwrap()).unwrap();
+    assert_eq!(reply.payload.as_bytes(), &[0x34, 0x12]);
+
+    fn upload(device: &mut Device, first: u8, rest: u8) -> u32 {
+        let header = [0x12, 7, 2, 0, 0, 34, 255, 1];
+        let mut crc = Crc32::default();
+        crc.update(&header);
+        for byte in header {
+            assert!(device.receive(byte, 64).is_none());
+        }
+        for byte in core::iter::once(first).chain([rest; 511]) {
+            crc.update(&[byte]);
+            assert!(device.receive(byte, 64).is_none());
+        }
+        let receipt = exchange(device, &crc.value().to_le_bytes(), 64);
+        let (reply, _) = decode_prefix(receipt).unwrap();
+        assert_eq!(reply.message_type.error, first != rest);
+        u32::from_le_bytes(reply.payload.as_bytes().try_into().unwrap())
+    }
+
+    assert_ne!(upload(&mut device, 0x5a, 0x5a), 0);
+    assert_eq!(upload(&mut device, 0x5a, 0x5b), 0);
+    let read_header = exchange(&mut device, &[1, 4, 34, 255, 1, 39], 96);
+    let header = Header::decode(read_header).unwrap();
+    assert_eq!(header.payload_len, 512);
+    let mut bytes = 0;
+    while bytes < 512 {
+        let chunk = device.next_response(96).unwrap();
+        assert!(chunk.iter().all(|&byte| byte == 0x5a));
+        bytes += chunk.len();
+    }
+    assert_eq!(bytes, 512);
+    assert_eq!(device.next_response(96).unwrap().len(), 4);
+}

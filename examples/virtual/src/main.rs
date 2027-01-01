@@ -2,8 +2,8 @@ use std::env;
 use std::io;
 use std::process::ExitCode;
 
-use harp_fixture::Scratch;
-use harp_linux::{Port, run, stop_on_signal};
+use harp_fixture::{SCHEDULED_CAPACITY, Scratch};
+use harp_linux::{Port, run_with_schedule, stop_on_signal};
 
 const USAGE: &str = "\
 Usage: harp-virtual [--link PATH]
@@ -45,5 +45,5 @@ fn main() -> ExitCode {
 }
 
 fn serve(port: Port) -> io::Result<()> {
-    run(port, stop_on_signal()?, |_: &mut Scratch, _| {})
+    run_with_schedule::<Scratch, SCHEDULED_CAPACITY>(port, stop_on_signal()?, |_, _| {})
 }

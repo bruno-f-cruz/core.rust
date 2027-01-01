@@ -13,10 +13,11 @@ use std::time::{Duration, Instant};
 
 use harp_device::events::Event;
 use harp_device::identity::{Identity, SemanticVersion, Version};
-use harp_device::runtime::{Application, Message, State};
+use harp_device::runtime::{Application, ExtendedRegister, Message, State};
 use harp_device::{Handlers, Register, device_registers};
 use harp_linux::{Port, run_with_schedule};
-use harp_protocol::{Error, MessageKind, Timestamp, decode_prefix};
+use harp_protocol::extended::{Crc32, Header};
+use harp_protocol::{Error, MessageKind, MessageType, PayloadType, Timestamp, decode_prefix};
 use nix::fcntl::OFlag;
 use serialport::TTYPort;
 
@@ -25,6 +26,7 @@ const HEARTBEAT: u8 = 0x04;
 const DUMP: u8 = 0x08;
 const COUNTER: u8 = 32;
 const DELAYED: u8 = 33;
+const STREAM: u8 = 83;
 const DELAY: Duration = Duration::from_millis(200);
 
 /// Writing the counter sends one event now and one after a delay.
@@ -32,6 +34,7 @@ const DELAY: Duration = Duration::from_millis(200);
 struct App {
     counter: u16,
     changed: bool,
+    staged_bytes: u32,
 }
 
 struct Sample(u8, u16);
@@ -70,6 +73,28 @@ impl Application for App {
     );
     const REGISTERS: &'static [Register<'static, State<Self>>] =
         &device_registers![Register::new(COUNTER, &COUNTER_HANDLERS)];
+    const EXTENDED_REGISTERS: &'static [ExtendedRegister] = &[ExtendedRegister {
+        address: STREAM,
+        element_type: PayloadType::U8,
+        max_bytes: 2048,
+        readable: false,
+        writable: true,
+    }];
+
+    fn begin_extended_write(&mut self, _: u8, _: u32) -> bool {
+        self.staged_bytes = 0;
+        true
+    }
+
+    fn write_extended_chunk(&mut self, _: u8, chunk: &[u8]) -> bool {
+        self.staged_bytes += chunk.len() as u32;
+        true
+    }
+
+    fn commit_extended_write(&mut self, _: u8) -> bool {
+        self.counter = self.staged_bytes as u16;
+        true
+    }
 }
 
 struct VirtualDevice {
@@ -248,6 +273,40 @@ fn scheduled_write_runs_while_the_serial_port_is_idle() {
     assert_eq!(reply.address, COUNTER);
     assert_eq!(reply.payload, [71, 0]);
     assert!(reply.time_us >= target);
+}
+
+#[test]
+fn extended_upload_and_following_read_share_the_serial_stream() {
+    let device = VirtualDevice::start("extended-write");
+    let mut client = Client::open(&device.path);
+    let header = Header {
+        message_type: MessageType {
+            kind: MessageKind::Write,
+            error: false,
+        },
+        address: STREAM,
+        port: 255,
+        element_type: PayloadType::U8,
+        timestamp: None,
+        payload_len: 900,
+    };
+    let mut bytes = vec![0; 8];
+    header.encode(&mut bytes).unwrap();
+    bytes.resize(908, 0x12);
+    let mut crc = Crc32::default();
+    crc.update(&bytes);
+    bytes.extend(crc.value().to_le_bytes());
+    bytes.extend([1, 4, COUNTER, 255, 2, 38]);
+    client.port.write_all(&bytes).unwrap();
+    let receipt = client.next(Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        (receipt.kind, receipt.address),
+        (MessageKind::Write, STREAM)
+    );
+    assert_eq!(receipt.payload, crc.value().to_le_bytes());
+    let read = client.next(Duration::from_secs(2)).unwrap();
+    assert_eq!((read.kind, read.address), (MessageKind::Read, COUNTER));
+    assert_eq!(read.payload, 900_u16.to_le_bytes());
 }
 
 #[test]

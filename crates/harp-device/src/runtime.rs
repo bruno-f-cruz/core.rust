@@ -12,8 +12,12 @@ use crate::timing::{ClockRegisters, ClockRole, HasClock};
 use crate::{Register, Response};
 use harp_protocol::{
     Error, Frame, LOCAL_PORT, MAX_FRAME_LEN, MIN_FRAME_LEN, MessageKind, Payload, Timestamp,
-    cancellation, decode_prefix,
+    cancellation, decode_prefix, extended,
 };
+
+#[path = "extended.rs"]
+mod extended_io;
+pub use extended_io::ExtendedRegister;
 
 /// Encoding is normally supplied by a generated register binding.
 pub trait Message {
@@ -112,6 +116,37 @@ pub trait Application: Default + Sized + 'static {
     /// The complete register table, built with
     /// [`device_registers!`](crate::device_registers).
     const REGISTERS: &'static [Register<'static, State<Self>>];
+
+    /// Streaming registers, which are omitted from ordinary register dumps.
+    const EXTENDED_REGISTERS: &'static [ExtendedRegister] = &[];
+
+    /// Open a staging destination for an extended write. False rejects the
+    /// request without opening a destination.
+    fn begin_extended_write(&mut self, _address: u8, _length: u32) -> bool {
+        false
+    }
+    /// Consume a piece of the payload. False aborts the write.
+    fn write_extended_chunk(&mut self, _address: u8, _bytes: &[u8]) -> bool {
+        false
+    }
+    /// Publish a complete write after CRC validation. False invokes abort.
+    fn commit_extended_write(&mut self, _address: u8) -> bool {
+        false
+    }
+    /// Release the staging destination after an error, timeout or disconnect.
+    fn abort_extended_write(&mut self, _address: u8) {}
+
+    /// Open a stable source and return its length, or refuse the read.
+    fn begin_extended_read(&mut self, _address: u8) -> Option<u32> {
+        None
+    }
+    /// Fill the entire slice from the source. Once the header is sent there
+    /// is no way to signal a source failure inside the frame.
+    fn read_extended_chunk(&mut self, _address: u8, _offset: u32, output: &mut [u8]) {
+        output.fill(0);
+    }
+    /// Release the source. True means the core generated the whole frame.
+    fn end_extended_read(&mut self, _address: u8, _complete: bool) {}
 
     /// The core clears messages on Standby and disconnect before this callback.
     fn mode_changed(&mut self, _active: bool, _now: u64) {}
@@ -242,9 +277,11 @@ struct Scheduled {
     bytes: [u8; MAX_FRAME_LEN],
 }
 
-fn time_delta(target: Timestamp, now: Timestamp) -> i64 {
-    let seconds = target.seconds.wrapping_sub(now.seconds) as i32;
-    i64::from(seconds) * 31_250 + i64::from(target.ticks) - i64::from(now.ticks)
+fn target_order(target: Timestamp, now: Timestamp) -> (i32, u16) {
+    (
+        target.seconds.wrapping_sub(now.seconds) as i32,
+        target.ticks,
+    )
 }
 
 /// A complete Harp device without its transport.
@@ -267,6 +304,9 @@ pub struct Device<A: Application, const N: usize = 64, const Q: usize = 0> {
     last_sync: Option<u64>,
     output: [u8; MAX_FRAME_LEN],
     scheduled: [Option<Scheduled>; Q],
+    extended_input: Option<extended_io::Incoming>,
+    extended_output: Option<extended_io::Outgoing>,
+    timed_out_upload: Option<u8>,
 }
 
 impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
@@ -277,6 +317,18 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
     /// Panics if [`Application::NAME`] is longer than 25 bytes or the register
     /// table is invalid, for example with a duplicate address.
     pub fn new(now_us: u64) -> Self {
+        for (index, register) in A::EXTENDED_REGISTERS.iter().enumerate() {
+            assert!(
+                !matches!(register.address, 10 | 18)
+                    && !A::REGISTERS
+                        .iter()
+                        .any(|ordinary| ordinary.address == register.address)
+                    && !A::EXTENDED_REGISTERS[..index]
+                        .iter()
+                        .any(|other| other.address == register.address),
+                "duplicate extended register address"
+            );
+        }
         let mut name = [0; settings::NAME_LENGTH];
         name[..A::NAME.len()].copy_from_slice(A::NAME.as_bytes());
         Self {
@@ -296,6 +348,9 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
             last_sync: None,
             output: [0; MAX_FRAME_LEN],
             scheduled: [const { None }; Q],
+            extended_input: None,
+            extended_output: None,
+            timed_out_upload: None,
         }
     }
 
@@ -443,10 +498,15 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
     /// Supply one received byte. Send the returned bytes and drain the reply
     /// pump before continuing input. Partial frames expire after 100 ms idle.
     pub fn receive(&mut self, byte: u8, now_us: u64) -> Option<&[u8]> {
-        if now_us.wrapping_sub(self.last_byte) >= 100_000 {
-            self.used = 0;
-        }
+        self.expire_input(now_us);
         self.last_byte = now_us;
+        if self.extended_input.is_some()
+            || (self.used == 0 && byte & extended::FLAG != 0)
+            || (self.used != 0 && self.input[0] & extended::FLAG != 0)
+        {
+            let len = self.extended_byte(byte, now_us)?;
+            return Some(&self.output[..len]);
+        }
         self.input[self.used] = byte;
         self.used += 1;
         if self.used < 2 {
@@ -492,14 +552,14 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
             }
             self.request_status(frame, frame.timestamp.unwrap_or(now), true, key.is_none())
         } else if let Some(target) = frame.timestamp
-            && (target.ticks >= 31_250 || time_delta(target, now) > 0)
+            && (target.ticks >= 31_250 || target_order(target, now) > (0, now.ticks))
         {
             let duplicate = self
                 .scheduled
                 .iter()
                 .flatten()
                 .any(|entry| entry.address == frame.address && entry.target == target);
-            if target.ticks >= 31_250 || duplicate || !self.session.accepts(&frame) {
+            if target.ticks >= 31_250 || duplicate || !self.accepts_scheduled(&frame) {
                 self.rejection(frame, now, false)
             } else if let Some(slot) = self.scheduled.iter_mut().find(|slot| slot.is_none()) {
                 *slot = Some(Scheduled {
@@ -519,6 +579,17 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
         Some(&self.output[..len])
     }
 
+    fn accepts_scheduled(&self, frame: &Frame<'_>) -> bool {
+        self.session.accepts(frame)
+            || (frame.message_type.kind == MessageKind::Read
+                && frame.payload.is_empty()
+                && A::EXTENDED_REGISTERS.iter().any(|reg| {
+                    reg.readable
+                        && reg.address == frame.address
+                        && Some(reg.element_type) == frame.payload.element_type()
+                }))
+    }
+
     fn remove_scheduled(&mut self, index: usize) -> Scheduled {
         let entry = self.scheduled[index].take().unwrap();
         self.scheduled[index..].rotate_left(1);
@@ -529,6 +600,13 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
         let synced = self.synchronized(now_us);
         self.state.counter = now_us;
         let now = self.capture(now_us);
+        if frame.message_type.kind == MessageKind::Read
+            && A::EXTENDED_REGISTERS
+                .iter()
+                .any(|reg| reg.address == frame.address)
+        {
+            return self.extended_read(frame, now);
+        }
         let active = self.session.operation().allows_events();
         let result = self
             .session
@@ -576,10 +654,19 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
         }
     }
 
-    /// Run one due scheduled request and return its reply, if any.
+    /// Continue a streaming response or run one due scheduled request.
     /// Call after draining the previous response and before reading more
     /// input or sending events. Check `take_action` even if there is no reply.
     pub fn next_response(&mut self, now_us: u64) -> Option<&[u8]> {
+        self.expire_input(now_us);
+        if let Some(len) = self.next_extended_chunk() {
+            return Some(&self.output[..len]);
+        }
+        if let Some(address) = self.timed_out_upload.take()
+            && let Some(len) = self.write_receipt(address, None, self.capture(now_us))
+        {
+            return Some(&self.output[..len]);
+        }
         self.scheduled.first()?.as_ref()?;
         let now = self.capture(now_us);
         let index = self
@@ -587,8 +674,8 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
             .iter()
             .enumerate()
             .filter_map(|(index, slot)| {
-                let delta = time_delta(slot.as_ref()?.target, now);
-                (delta <= 0).then_some((delta, index))
+                let target = target_order(slot.as_ref()?.target, now);
+                (target <= (0, now.ticks)).then_some((target, index))
             })
             .min()?
             .1;
@@ -645,6 +732,7 @@ impl<A: Application, const N: usize, const Q: usize> Device<A, N, Q> {
     pub fn disconnect_at(&mut self, now_us: u64) {
         self.used = 0;
         self.scheduled = [const { None }; Q];
+        self.abort_extended();
         let _ = self.session.disconnect();
         self.state.settings.take_action();
         self.messages.set_active(false);
